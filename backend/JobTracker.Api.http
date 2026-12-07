@@ -1,11 +1,11 @@
 # Requests for the API running locally (dotnet run, port 5073).
 #
-# Every route except /health/db needs a signed-in session:
+# Every route except /health/live needs a signed-in session:
 #   1. Sign in through the app at http://localhost:3000 (GitHub or Google).
 #   2. In the browser's DevTools, Application tab, Cookies, copy the value of the "session" cookie.
 #   3. Paste it over the placeholder below while you test. Never commit a real value.
 #
-# Another user's rows answer 404, not 403. /admin/stats answers 403 to non-admins.
+# Another user's rows answer 404, not 403. /admin/stats and /health/db answer 403 to non-admins.
 # Enums are sent as strings. DateApplied is a plain date. ScheduledAt is a date and time with an offset.
 
 @JobTracker.Api_HostAddress = http://localhost:5073
@@ -157,5 +157,6 @@ Content-Type: application/json
   "cvText": "Built REST APIs in C# and .NET with SQL Server."
 }
 
-### Database health (anonymous for now, no cookie needed)
+### Database health (403 unless your user id is in Authorization:AdminUserIds)
 GET {{JobTracker.Api_HostAddress}}/health/db
+Cookie: session={{session}}

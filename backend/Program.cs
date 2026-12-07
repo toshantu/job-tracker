@@ -133,11 +133,6 @@ app.MapInterviewStageEndpoints();
 app.MapAuthEndpoints();
 app.MapAdminEndpoints();
 app.MapKeywordGapEndpoints();
-
-app.MapGet("/health/db", async (AppDbContext db) =>
-{
-    var canConnect = await db.Database.CanConnectAsync();
-    return canConnect ? Results.Ok(new { status = "connected" }) : Results.Problem("Cannot reach the database");
-});
+app.MapHealthEndpoints();
 
 app.Run();
