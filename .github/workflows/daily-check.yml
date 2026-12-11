@@ -1,0 +1,45 @@
+name: Daily check
+
+on:
+  schedule:
+    - cron: '30 2 * * *'  # 08:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check backend health
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+        run: |
+          set +e
+          http_code=$(curl -sS --max-time 120 -o /tmp/body.txt -D /tmp/headers.txt \
+            -w '%{http_code}' "$BACKEND_URL/health/live")
+          curl_exit=$?
+          set -e
+
+          if [ $curl_exit -ne 0 ]; then
+            http_code="000"
+          fi
+
+          echo "HTTP status: $http_code (curl exit $curl_exit)"
+          echo "--- Headers ---"; cat /tmp/headers.txt 2>/dev/null || true
+          echo "--- Body ---"; cat /tmp/body.txt 2>/dev/null || true
+
+          render_routing=$(grep -i '^x-render-routing:' /tmp/headers.txt 2>/dev/null | cut -d' ' -f2- | tr -d '\r')
+
+          if [ "$http_code" = "200" ]; then
+            echo "::notice::Backend is up (HTTP 200)"
+            exit 0
+          elif [ "$http_code" = "429" ] && echo "$render_routing" | grep -qi "hibernate-rate-limited"; then
+            echo "::error::429 hibernate-rate-limited — known Render quirk, not retried. Log this occurrence."
+            exit 1
+          else
+            echo "::error::Backend did not answer as expected (HTTP $http_code)"
+            exit 1
+          fi
