@@ -4,22 +4,26 @@ import { useCallback, useEffect, useState } from "react";
 import {
   fetchCurrentUser,
   fetchJobApplications,
+  isHostBusy,
   logout,
   type ApplicationStatus,
   type CurrentUser,
   type JobApplication,
 } from "@/lib/api";
+import { ConnectingNotice } from "./connecting-notice";
 import { KeywordGapAnalyzer } from "./keyword-gap-analyzer";
 
 type AuthState =
   | { kind: "loading" }
   | { kind: "signedOut" }
   | { kind: "signedIn"; user: CurrentUser }
+  | { kind: "hostBusy" }
   | { kind: "error"; message: string };
 
 type ApplicationsState =
   | { kind: "loading" }
   | { kind: "loaded"; items: JobApplication[] }
+  | { kind: "hostBusy" }
   | { kind: "error"; message: string };
 
 const buttonClass =
@@ -49,6 +53,7 @@ export default function Home() {
       if (controller.signal.aborted) return;
       if (result.kind === "ok") setAuth({ kind: "signedIn", user: result.data });
       else if (result.kind === "unauthorized") setAuth({ kind: "signedOut" });
+      else if (isHostBusy(result.status)) setAuth({ kind: "hostBusy" });
       else setAuth({ kind: "error", message: result.message });
     });
     return () => controller.abort();
@@ -63,11 +68,16 @@ export default function Home() {
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
-      {auth.kind === "loading" && (
-        <p role="status" className="text-zinc-600 dark:text-zinc-400">
-          Connecting to the server. It may be waking up from sleep (free-tier hosting), so the first
-          request after a while idle can take up to a minute.
-        </p>
+      {auth.kind === "loading" && <ConnectingNotice />}
+
+      {auth.kind === "hostBusy" && (
+        <div role="alert" className="space-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight">The server is busy right now</h1>
+          <p>
+            This app runs on free hosting, and the host is limiting requests right now. This is a 
+            hosting limit, not a problem with your account. Please wait a few minutes, then reload this page.
+          </p>
+        </div>
       )}
 
       {auth.kind === "error" && (
@@ -120,6 +130,7 @@ function SignedInView({ user, onSignedOut }: { user: CurrentUser; onSignedOut: (
       if (controller.signal.aborted) return;
       if (result.kind === "ok") setApplications({ kind: "loaded", items: result.data });
       else if (result.kind === "unauthorized") onSignedOut();
+      else if (isHostBusy(result.status)) setApplications({ kind: "hostBusy" });
       else setApplications({ kind: "error", message: result.message });
     });
     return () => controller.abort();
@@ -173,6 +184,15 @@ function SignedInView({ user, onSignedOut }: { user: CurrentUser; onSignedOut: (
           <p role="status" className="text-zinc-600 dark:text-zinc-400">
             Loading applications...
           </p>
+        )}
+
+        {applications.kind === "hostBusy" && (
+          <div role="alert">
+            <p>
+              Could not load your applications. The free host is limiting requests right now. Please 
+              wait a few minutes, then reload this page.
+            </p>
+          </div>
         )}
 
         {applications.kind === "error" && (
