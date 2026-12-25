@@ -10,6 +10,7 @@ import {
   type SaveResult,
 } from "@/lib/applications-api";
 import { buttonClass } from "@/lib/ui";
+import { ApplicationDetails, type DetailTask } from "./application-details";
 import { ApplicationForm } from "./application-form";
 
 type ListState =
@@ -23,7 +24,8 @@ type Mode =
   | { kind: "browsing" }
   | { kind: "adding" }
   | { kind: "editing"; id: number }
-  | { kind: "deleting"; id: number; busy: boolean; error: string | null };
+  | { kind: "deleting"; id: number; busy: boolean; error: string | null }
+  | { kind: "detail"; id: number; task: DetailTask }; // a stage or document is being worked on
 
 const statusClasses: Record<ApplicationStatus, string> = {
   Wishlist: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200",
@@ -48,6 +50,7 @@ export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [mode, setMode] = useState<Mode>({ kind: "browsing" });
   const [attempt, setAttempt] = useState(0);
+  const [openId, setOpenId] = useState<number | null>(null); // whose stages and documents show
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,6 +74,10 @@ export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }
     setList((current) =>
       current.kind === "loaded" ? { kind: "loaded", items: sorted(update(current.items)) } : current,
     );
+  }
+
+  function changeOne(id: number, update: (app: JobApplication) => JobApplication) {
+    change((items) => items.map((item) => (item.id === id ? update(item) : item)));
   }
 
   function finishSave(result: SaveResult<JobApplication>): string | null {
@@ -175,7 +182,7 @@ export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }
                   {app.notes && <p className="text-sm break-words whitespace-pre-wrap">{app.notes}</p>}
 
                   {mode.kind === "browsing" && (
-                    <div className="flex gap-3">
+                    <div className="flex flex-wrap gap-3">
                       <button
                         type="button"
                         aria-label={`Edit ${app.company}, ${app.roleTitle}`}
@@ -191,6 +198,15 @@ export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }
                         className={buttonClass}
                       >
                         Delete
+                      </button>
+                      <button
+                        type="button"
+                        aria-expanded={openId === app.id}
+                        aria-label={`${openId === app.id ? "Hide stages" : "Stages"} and documents for ${app.company}, ${app.roleTitle}`}
+                        onClick={() => setOpenId(openId === app.id ? null : app.id)}
+                        className={buttonClass}
+                      >
+                        {openId === app.id ? "Hide stages and documents" : "Stages and documents"}
                       </button>
                     </div>
                   )}
@@ -219,6 +235,17 @@ export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }
                         </p>
                       )}
                     </div>
+                  )}
+
+                  {openId === app.id && (
+                    <ApplicationDetails
+                      app={app}
+                      task={mode.kind === "detail" && mode.id === app.id ? mode.task : null}
+                      canStart={mode.kind === "browsing"}
+                      setTask={(task) => setMode(task ? { kind: "detail", id: app.id, task } : { kind: "browsing" })}
+                      onChange={(update) => changeOne(app.id, update)}
+                      onSignedOut={onSignedOut}
+                    />
                   )}
                 </div>
               )}
