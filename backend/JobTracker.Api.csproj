@@ -12,6 +12,9 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />
+    <!-- Pins a transitive package with advisory GHSA-jhxf-6qff-p2jg.
+         Remove once Microsoft.IdentityModel asks for 10.0.16 or later. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <!-- Direct on purpose: Design below is PrivateAssets=all, so the Relational version it requires reaches this project only. Without this line the test project falls back to the Npgsql minimum. Keep all EF Core packages on one version. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />

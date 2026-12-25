@@ -116,6 +116,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddTransient<IClaimsTransformation, AdminClaimsTransformation>();
 
 var app = builder.Build();
+app.Logger.LogInformation(".NET runtime {Version}", Environment.Version);
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
