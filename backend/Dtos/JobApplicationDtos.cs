@@ -31,12 +31,17 @@ public record ApplicationDocumentResponse(
     string? Notes
 );
 
+public static class FieldLimits
+{
+    public const int NotesChars = 5000;
+}
+
 public record JobApplicationCreateRequest(
     [Required, StringLength(200)] string Company,
     [Required, StringLength(200)] string RoleTitle,
     ApplicationStatus Status,
     DateOnly DateApplied,
-    string? Notes
+    [StringLength(FieldLimits.NotesChars)] string? Notes
 );
 
 public record JobApplicationUpdateRequest(
@@ -44,31 +49,41 @@ public record JobApplicationUpdateRequest(
     [Required, StringLength(200)] string RoleTitle,
     ApplicationStatus Status,
     DateOnly DateApplied,
-    string? Notes
+    [StringLength(FieldLimits.NotesChars)] string? Notes
 );
 
 public record InterviewStageCreateRequest(
     [Required, StringLength(200)] string StageName,
     DateTimeOffset? ScheduledAt,
     InterviewOutcome Outcome,
-    string? Notes
-);
+    [StringLength(FieldLimits.NotesChars)] string? Notes
+)
+{
+    // Npgsql writes only offset-zero values to "timestamp with time zone",
+    // so convert once here, where the value enters the API.
+    public DateTimeOffset? ScheduledAt { get; init; } = ScheduledAt?.ToUniversalTime();
+}
 
 public record InterviewStageUpdateRequest(
     [Required, StringLength(200)] string StageName,
     DateTimeOffset? ScheduledAt,
     InterviewOutcome Outcome,
-    string? Notes
-);
+    [StringLength(FieldLimits.NotesChars)] string? Notes
+)
+{
+    // Npgsql writes only offset-zero values to "timestamp with time zone",
+    // so convert once here, where the value enters the API.
+    public DateTimeOffset? ScheduledAt { get; init; } = ScheduledAt?.ToUniversalTime();
+}
 
 public record ApplicationDocumentCreateRequest(
     DocumentType Type,
     [Required, StringLength(200)] string Label,
-    string? Notes
+    [StringLength(FieldLimits.NotesChars)] string? Notes
 );
 
 public record ApplicationDocumentUpdateRequest(
     DocumentType Type,
     [Required, StringLength(200)] string Label,
-    string? Notes
+    [StringLength(FieldLimits.NotesChars)] string? Notes
 );
