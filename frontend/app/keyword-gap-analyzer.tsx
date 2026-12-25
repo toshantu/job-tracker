@@ -10,6 +10,7 @@ import {
   type KeywordGroupSummary,
   type KeywordResult,
 } from "@/lib/api";
+import { SAMPLE_CV_TEXT, SAMPLE_JOB_DESCRIPTION } from "@/lib/sample-text";
 
 // After this long the page admits that something is slow. A sleeping free-tier server can take a minute.
 const SLOW_AFTER_MS = 6000;
@@ -141,6 +142,14 @@ export function KeywordGapAnalyzer({
   const stale =
     analysis !== null &&
     (analysis.input.jobDescription !== jobDescription || analysis.input.cvText !== cvText);
+  
+  // Offered only on an empty form, so it can never overwrite text someone has pasted.
+  const canOfferSample = !loading && jobDescription === "" && cvText === "";
+
+  function fillWithSample() {
+    setJobDescription(SAMPLE_JOB_DESCRIPTION);
+    setCvText(SAMPLE_CV_TEXT);
+  }
 
   async function analyze() {
     // Belt and braces: the button is already disabled while a request runs, so a second one can never start.
@@ -205,6 +214,18 @@ export function KeywordGapAnalyzer({
       >
         {PRIVACY_NOTICE}
       </p>
+
+      {canOfferSample && (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={fillWithSample} className={buttonClass}>
+            Try with sample text
+          </button>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            Fills in an invented job description and CV so you can try the analyzer without your own.
+          </p>
+        </div>
+      )}
+    
 
       <Field
         id={`${baseId}-job-description`}
