@@ -12,6 +12,7 @@ import {
 import { buttonClass } from "@/lib/ui";
 import { ApplicationDetails, type DetailTask } from "./application-details";
 import { ApplicationForm } from "./application-form";
+import { formatDay } from "./detail-forms";
 
 type ListState =
   | { kind: "loading" }
@@ -176,8 +177,8 @@ export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }
                     </span>
                   </div>
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                    Applied {app.dateApplied} · {plural(app.interviewStages.length, "interview stage")}{" "}
-                    · {plural(app.documents.length, "document")}
+                    {app.status === "Wishlist" ? "Not applied yet" : `Applied ${formatDay(app.dateApplied)}`} ·{" "}
+                    {plural(app.interviewStages.length, "interview stage")} · {plural(app.documents.length, "document")}
                   </p>
                   {app.notes && <p className="text-sm break-words whitespace-pre-wrap">{app.notes}</p>}
 

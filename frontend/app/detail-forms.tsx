@@ -31,6 +31,12 @@ export function formatWhen(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+// dateApplied is a calendar day with no time zone. Without "T00:00:00" JavaScript reads it as midnight UTC,
+// and a visitor west of Greenwich would see the day before.
+export function formatDay(day: string): string {
+  return new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
 const blankToNull = (text: string) => (text.trim() === "" ? null : text);
 
 // The frame both forms share: one request at a time, and the typed text stays when saving fails.

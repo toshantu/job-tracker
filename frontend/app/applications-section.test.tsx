@@ -122,6 +122,22 @@ describe("adding an application", () => {
   });
 });
 
+describe("an application card", () => {
+  const day = new Date(2026, 0, 10).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+  it("shows the applied day as a readable date", async () => {
+    await setup({});
+
+    expect(screen.getByText(`Applied ${day} · 0 interview stages · 0 documents`)).toBeTruthy();
+  });
+
+  it("does not claim a Wishlist item was applied for", async () => {
+    await setup({}, [application({ status: "Wishlist" })]);
+
+    expect(screen.getByText("Not applied yet · 0 interview stages · 0 documents")).toBeTruthy();
+  });
+});
+
 describe("editing an application", () => {
   it("sends every field, so an untouched note survives", async () => {
     const { user, writes } = await setup({ [UPDATE]: () => json(200, application({ status: "Offer" })) });

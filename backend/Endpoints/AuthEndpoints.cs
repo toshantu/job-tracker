@@ -28,6 +28,12 @@ public static class AuthEndpoints
     private const string GitHubAuthorizeEndpoint = "https://github.com/login/oauth/authorize";
     private const string GitHubTokenEndpoint = "https://github.com/login/oauth/access_token";
     private const string GitHubUserEndpoint = "https://api.github.com/user";
+    private const string SignInLogCategory = "JobTracker.Api.SignIn";
+
+    // The only values ever put in ?authError=. The frontend turns each one into its own message.
+    private const string Cancelled = "cancelled";
+    private const string Expired = "expired";
+    private const string Failed = "failed";
 
 
     private record GoogleTokenResponse(
@@ -46,6 +52,35 @@ public static class AuthEndpoints
         [property: JsonPropertyName("name")] string? Name,
         [property: JsonPropertyName("email")] string? Email
     );
+
+    // The callback is a page navigation, so whatever it returns is what the person sees. Send them back to
+    // the app with a short code and keep the reason in the server log: an address is saved in history, and
+    // anyone can type one.
+    private static IResult SignInFailed(HttpContext httpContext, string provider, string code, string reason, Exception? exception = null)
+    {
+        var services = httpContext.RequestServices;
+        services.GetRequiredService<ILoggerFactory>()
+            .CreateLogger(SignInLogCategory)
+            .LogWarning(exception, "{Provider} sign-in failed ({Code}): {Reason}", provider, code, reason);
+
+        var origin = services.GetRequiredService<IOptions<AppOptions>>().Value.PublicOrigin;
+        return Results.Redirect($"{origin}/?authError={code}");
+    }
+
+    // For what the handlers do not check themselves: a provider that cannot be reached or answers with
+    // something unreadable, or a database error.
+    private static Func<EndpointFilterInvocationContext, EndpointFilterDelegate, ValueTask<object?>> CatchSignInErrors(string provider) =>
+        async (context, next) =>
+        {
+            try
+            {
+                return await next(context);
+            }
+            catch (Exception exception)
+            {
+                return SignInFailed(context.HttpContext, provider, Failed, "unexpected error", exception);
+            }
+        };
 
     public static void MapAuthEndpoints(this WebApplication app)
     {
@@ -91,7 +126,7 @@ public static class AuthEndpoints
             });
 
             return Results.Redirect(authorizeUrl);
-        });
+        }).AddEndpointFilter(CatchSignInErrors("Google"));
   
         app.MapGet("/auth/google/callback", async (
             HttpContext httpContext,
@@ -106,7 +141,7 @@ public static class AuthEndpoints
             // 1. Correlation cookie must exist and must unprotect cleanly. Single-use: delete immediately.
             if (!request.Cookies.TryGetValue(GoogleCorrelationCookieName, out var protectedCorrelation))
             {
-                return Results.Problem("Missing login session. Start the flow again at /auth/google/login.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "Google", Expired, "no login cookie");
             }
             httpContext.Response.Cookies.Delete(GoogleCorrelationCookieName);
 
@@ -120,26 +155,26 @@ public static class AuthEndpoints
             }
             catch
             {
-                return Results.Problem("Login session could not be verified. Start the flow again.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "Google", Expired, "login cookie could not be read");
             }
 
             // 2. state must match before anything else in the query string is trusted.
             var returnedState = request.Query["state"].ToString();
             if (string.IsNullOrEmpty(returnedState) || returnedState != correlation.State)
             {
-                return Results.Problem("State mismatch.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "Google", Failed, "state did not match");
             }
 
             // 3. Now safe to check whether Google reported an error (e.g. consent denied).
             if (request.Query.TryGetValue("error", out var errorValue))
             {
-                return Results.Problem($"Google returned an error: {errorValue}", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "Google", errorValue == "access_denied" ? Cancelled : Failed, "Google returned an error");
             }
 
             var code = request.Query["code"].ToString();
             if (string.IsNullOrEmpty(code))
             {
-                return Results.Problem("Missing authorization code.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "Google", Failed, "no authorization code");
             }
 
             var googleConfig = await googleConfigManager.GetConfigurationAsync(CancellationToken.None);
@@ -160,13 +195,13 @@ public static class AuthEndpoints
             if (!tokenResponse.IsSuccessStatusCode)
             {
                 var errorBody = await tokenResponse.Content.ReadAsStringAsync();
-                return Results.Problem($"Token exchange failed: {(int)tokenResponse.StatusCode} {errorBody}", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "Google", Failed, $"token exchange returned {(int)tokenResponse.StatusCode} {errorBody.ReplaceLineEndings(" ")}");
             }
 
             var tokenData = await tokenResponse.Content.ReadFromJsonAsync<GoogleTokenResponse>();
             if (string.IsNullOrEmpty(tokenData?.IdToken))
             {
-                return Results.Problem("Token response did not include an id_token.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "Google", Failed, "token reply had no id_token");
             }
 
             // 5. Validate the id_token: signature, issuer, audience, expiry — then nonce by hand.
@@ -187,12 +222,12 @@ public static class AuthEndpoints
             var validationResult = await tokenHandler.ValidateTokenAsync(tokenData.IdToken, validationParameters);
             if (!validationResult.IsValid)
             {
-                return Results.Problem($"id_token validation failed: {validationResult.Exception?.Message}", statusCode: StatusCodes.Status401Unauthorized);
+                return SignInFailed(httpContext, "Google", Failed, "id_token did not validate", validationResult.Exception);
             }
 
             if (!validationResult.Claims.TryGetValue("nonce", out var nonceClaim) || nonceClaim?.ToString() != correlation.Nonce)
             {
-                return Results.Problem("Nonce mismatch.", statusCode: StatusCodes.Status401Unauthorized);
+                return SignInFailed(httpContext, "Google", Failed, "nonce did not match");
             }
 
             var providerSubject = validationResult.Claims["sub"]?.ToString();
@@ -219,7 +254,7 @@ public static class AuthEndpoints
             await httpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
 
             return Results.Redirect(appOptions.Value.PublicOrigin);
-        });
+        }).AddEndpointFilter(CatchSignInErrors("Google"));
 
          app.MapGet("/auth/github/login", (
             HttpContext httpContext,
@@ -270,7 +305,7 @@ public static class AuthEndpoints
             // 1. Correlation cookie must exist and must unprotect cleanly. Single-use: delete immediately.
             if (!request.Cookies.TryGetValue(GitHubCorrelationCookieName, out var protectedCorrelation))
             {
-                return Results.Problem("Missing login session. Start the flow again at /auth/github/login.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "GitHub", Expired, "no login cookie");
             }
             httpContext.Response.Cookies.Delete(GitHubCorrelationCookieName);
 
@@ -284,26 +319,26 @@ public static class AuthEndpoints
             }
             catch
             {
-                return Results.Problem("Login session could not be verified. Start the flow again.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "GitHub", Expired, "login cookie could not be read");
             }
 
             // 2. state must match before anything else in the query string is trusted.
             var returnedState = request.Query["state"].ToString();
             if (string.IsNullOrEmpty(returnedState) || returnedState != correlation.State)
             {
-                return Results.Problem("State mismatch.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "GitHub", Failed, "state did not match");
             }
 
             // 3. Now safe to check whether GitHub reported an error (e.g. access denied).
             if (request.Query.TryGetValue("error", out var errorValue))
             {
-                return Results.Problem($"GitHub returned an error: {errorValue}", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "GitHub", errorValue == "access_denied" ? Cancelled : Failed, "GitHub returned an error");
             }
 
             var code = request.Query["code"].ToString();
             if (string.IsNullOrEmpty(code))
             {
-                return Results.Problem("Missing authorization code.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "GitHub", Failed, "no authorization code");
             }
 
             var redirectUri = $"{appOptions.Value.PublicOrigin}/api/auth/github/callback";
@@ -326,13 +361,13 @@ public static class AuthEndpoints
             using var tokenResponse = await httpClient.SendAsync(tokenRequest);
             if (!tokenResponse.IsSuccessStatusCode)
             {
-                return Results.Problem($"GitHub token exchange failed with HTTP {(int)tokenResponse.StatusCode}.", statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "GitHub", Failed, $"token exchange returned {(int)tokenResponse.StatusCode}");
             }
 
             var tokenData = await tokenResponse.Content.ReadFromJsonAsync<GitHubTokenResponse>();
             if (tokenData is null || !string.IsNullOrEmpty(tokenData.Error) || string.IsNullOrEmpty(tokenData.AccessToken))
             {
-                return Results.Problem($"GitHub token exchange failed: {tokenData?.Error} {tokenData?.ErrorDescription}".Trim(), statusCode: StatusCodes.Status400BadRequest);
+                return SignInFailed(httpContext, "GitHub", Failed, $"token exchange was refused: {tokenData?.Error?.ReplaceLineEndings(" ")}");
             }
 
             // 5. Identity comes from GitHub's own API: there is no id_token to validate.
@@ -344,13 +379,13 @@ public static class AuthEndpoints
             using var userResponse = await httpClient.SendAsync(userRequest);
             if (!userResponse.IsSuccessStatusCode)
             {
-                return Results.Problem($"GitHub user lookup failed with HTTP {(int)userResponse.StatusCode}.", statusCode: StatusCodes.Status502BadGateway);
+                return SignInFailed(httpContext, "GitHub", Failed, $"user lookup returned {(int)userResponse.StatusCode}");
             }
 
             var githubUser = await userResponse.Content.ReadFromJsonAsync<GitHubUserResponse>();
             if (githubUser is null || githubUser.Id <= 0)
             {
-                return Results.Problem("GitHub user response did not include an id.", statusCode: StatusCodes.Status502BadGateway);
+                return SignInFailed(httpContext, "GitHub", Failed, "user reply had no id");
             }
 
             // 6. Upsert the User, keyed on (Provider, ProviderSubject) — the numeric id, never the username.
@@ -376,7 +411,7 @@ public static class AuthEndpoints
             await httpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
 
             return Results.Redirect(appOptions.Value.PublicOrigin);
-        });
+        }).AddEndpointFilter(CatchSignInErrors("GitHub"));
 
         app.MapGet("/auth/me", (ClaimsPrincipal user) =>
         {
