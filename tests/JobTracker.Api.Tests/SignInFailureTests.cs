@@ -1,9 +1,13 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Xunit;
 
 namespace JobTracker.Api.Tests;
@@ -118,5 +122,71 @@ public sealed class SignInFailureTests
         AssertSentBack(response, "failed");
         Assert.Single(github.Calls);
         Assert.Single(SignInLog(factory));
+    }
+
+    [Theory]
+    [InlineData("{\"error\":\"invalid_grant\",\"error_description\":\"" + Marker + "\"}", "invalid_grant")]
+    [InlineData("{\"error\":\"" + Marker + "\"}", "(no error code)")]
+    [InlineData("<html>" + Marker + "</html>", "(unreadable body)")]
+    public async Task A_refused_google_token_exchange_logs_the_error_code_and_nothing_else(string reply, string logged)
+    {
+        var google = new StubHttpMessageHandler
+        {
+            Responder = _ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent(reply, Encoding.UTF8, "application/json"),
+            },
+        };
+        // Stands in for Google's discovery document, so that starting a sign-in needs no network.
+        var discovery = new OpenIdConnectConfiguration
+        {
+            AuthorizationEndpoint = "https://provider.example.test/authorize",
+            TokenEndpoint = "https://provider.example.test/token",
+        };
+        using var factory = NewFactory();
+        using var stubbed = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(
+                new StaticConfigurationManager<OpenIdConnectConfiguration>(discovery));
+            services.AddHttpClient("Google").ConfigurePrimaryHttpMessageHandler(() => google);
+        }));
+        using var client = NewClient(stubbed);
+
+        var login = await client.GetAsync("/auth/google/login");
+        var cookie = login.Headers.GetValues("Set-Cookie")
+            .Single(value => value.StartsWith("google_oauth_correlation=", StringComparison.Ordinal))
+            .Split(';')[0];
+        var state = QueryHelpers.ParseQuery(login.Headers.Location!.Query)["state"].ToString();
+
+        var response = await Callback(client, "google", $"code=abc&state={state}", cookie);
+
+        AssertSentBack(response, "failed");
+        var line = Assert.Single(SignInLog(factory));
+        Assert.Contains($"token exchange returned 400 {logged}", line);
+        Assert.DoesNotContain(Marker, line);
+    }
+
+    [Fact]
+    public async Task A_github_sign_in_that_cannot_start_also_ends_back_on_the_app()
+    {
+        using var factory = NewFactory();
+        using var broken = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.AddSingleton<IDataProtectionProvider>(new UnavailableKeys())));
+        using var client = NewClient(broken);
+
+        var response = await client.GetAsync("/auth/github/login");
+
+        AssertSentBack(response, "failed");
+    }
+
+    // What an unreadable key ring looks like to the sign-in code: a protector can still be created, and
+    // the first attempt to use it fails.
+    private sealed class UnavailableKeys : IDataProtector
+    {
+        public IDataProtector CreateProtector(string purpose) => this;
+
+        public byte[] Protect(byte[] plaintext) => throw new CryptographicException("The key ring cannot be read.");
+
+        public byte[] Unprotect(byte[] protectedData) => throw new CryptographicException("The key ring cannot be read.");
     }
 }

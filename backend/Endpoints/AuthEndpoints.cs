@@ -40,6 +40,10 @@ public static class AuthEndpoints
         [property: JsonPropertyName("id_token")] string? IdToken
     );
 
+    private record OAuthErrorResponse(
+        [property: JsonPropertyName("error")] string? Error
+    );
+
     private record GitHubTokenResponse(
         [property: JsonPropertyName("access_token")] string? AccessToken,
         [property: JsonPropertyName("error")] string? Error,
@@ -65,6 +69,23 @@ public static class AuthEndpoints
 
         var origin = services.GetRequiredService<IOptions<AppOptions>>().Value.PublicOrigin;
         return Results.Redirect($"{origin}/?authError={code}");
+    }
+
+    // A refused token exchange carries a short code such as "invalid_grant". That is all that is logged
+    // from the reply.
+    private static async Task<string> ReadOAuthErrorCode(HttpResponseMessage response)
+    {
+        try
+        {
+            var reply = await response.Content.ReadFromJsonAsync<OAuthErrorResponse>();
+            return reply?.Error is { Length: > 0 and <= 40 } code && code.All(c => char.IsAsciiLetter(c) || c == '_')
+                ? code
+                : "(no error code)";
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return "(unreadable body)";
+        }
     }
 
     // For what the handlers do not check themselves: a provider that cannot be reached or answers with
@@ -194,8 +215,8 @@ public static class AuthEndpoints
 
             if (!tokenResponse.IsSuccessStatusCode)
             {
-                var errorBody = await tokenResponse.Content.ReadAsStringAsync();
-                return SignInFailed(httpContext, "Google", Failed, $"token exchange returned {(int)tokenResponse.StatusCode} {errorBody.ReplaceLineEndings(" ")}");
+                var errorCode = await ReadOAuthErrorCode(tokenResponse);
+                return SignInFailed(httpContext, "Google", Failed, $"token exchange returned {(int)tokenResponse.StatusCode} {errorCode}");
             }
 
             var tokenData = await tokenResponse.Content.ReadFromJsonAsync<GoogleTokenResponse>();
@@ -291,7 +312,7 @@ public static class AuthEndpoints
             });
 
             return Results.Redirect(authorizeUrl);
-        });
+        }).AddEndpointFilter(CatchSignInErrors("GitHub"));
 
         app.MapGet("/auth/github/callback", async (
             HttpContext httpContext,
