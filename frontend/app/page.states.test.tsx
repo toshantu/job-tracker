@@ -109,6 +109,8 @@ describe("Home: before the server has answered", () => {
     const returning = page.querySelector('[data-first-paint="returning"]');
     expect(visitor?.textContent).toContain("Know where every job application stands");
     expect(returning?.textContent).toBe("Connecting to the server...");
+    // Whatever ignores the stylesheet reads both, and should meet the landing page first.
+    expect(page.textContent).toMatch(/^Job Tracker/);
   });
 
   it("holds a sign-in that is started too early, and carries on when the server is ready", async () => {
