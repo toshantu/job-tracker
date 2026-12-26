@@ -53,10 +53,12 @@
     display: none;
   }
 
-  /* Opens downwards while there is room, instead of to whichever side has the most. */
+  /* Opens downwards, or upwards when the whole list does not fit below. The minimum height is what makes
+     the browser turn it round: without one, it squeezes the list into whatever room is left. */
   .select::picker(select) {
     position-try-order: normal;
     min-width: 184px;
+    min-height: min(246px, 45vh); /* seven statuses of 34px, and the padding */
     margin-block: 4px;
     padding: 4px;
     border: 0;

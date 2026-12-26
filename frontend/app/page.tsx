@@ -89,17 +89,12 @@ export default function Home() {
   // Until the server says who this is, the hint decides. A visitor can read the landing page meanwhile,
   // and hears about a server problem only if they try to sign in. Someone who was signed in here last time
   // is waiting for their applications, so they see how that is going instead. While the hint is still
-  // null both are in the HTML, and globals.css shows one of them.
+  // null both are in the HTML, and globals.css shows one of them. The landing page comes first there, for
+  // anything that reads the page without its styles, such as a search engine.
   const answered = auth.kind === "signedOut";
 
   return (
     <>
-      {!answered && returning !== false && (
-        <main className={appPage} data-first-paint={returning === null ? "returning" : undefined}>
-          <ServerStatus server={auth} onRetry={retry} />
-        </main>
-      )}
-
       {(answered || !returning) && (
         <div data-first-paint={returning === null ? "visitor" : undefined}>
           <LandingPage onSignIn={() => setDialog({ error: null })} />
@@ -107,6 +102,12 @@ export default function Home() {
             <SignInDialog server={auth} error={dialog.error} onRetry={retry} onClose={() => setDialog(null)} />
           )}
         </div>
+      )}
+
+      {!answered && returning !== false && (
+        <main className={appPage} data-first-paint={returning === null ? "returning" : undefined}>
+          <ServerStatus server={auth} onRetry={retry} />
+        </main>
       )}
     </>
   );
