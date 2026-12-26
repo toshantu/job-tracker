@@ -1,0 +1,90 @@
+/* The mark lies on top of the select's left edge and lets clicks through, so it is all one button. */
+.field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  margin-left: -8px;
+}
+
+.field::before {
+  position: absolute;
+  left: 8px;
+  pointer-events: none;
+}
+
+.select {
+  appearance: none;
+  height: 30px;
+  padding: 0 8px 0 30px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.select:hover {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+/* On a touch screen it grows to finger size, and to the 16px below which iPhones zoom in on a field. */
+@media (pointer: coarse) {
+  .select {
+    height: 44px;
+    font-size: 16px;
+  }
+}
+
+/* Some browsers let a page style the open list as well. The rest show their usual one, which works just
+   the same. */
+@supports (appearance: base-select) {
+  .select,
+  .select::picker(select) {
+    appearance: base-select;
+  }
+
+  .select {
+    align-items: center;
+  }
+
+  .select::picker-icon {
+    display: none;
+  }
+
+  /* Opens downwards while there is room, instead of to whichever side has the most. */
+  .select::picker(select) {
+    position-try-order: normal;
+    min-width: 184px;
+    margin-block: 4px;
+    padding: 4px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--popover);
+    color: var(--foreground);
+    font-size: 15px;
+    box-shadow: var(--popover-shadow);
+  }
+
+  .select option {
+    gap: 9px;
+    min-height: 34px;
+    padding: 0 9px;
+    border-radius: 5px;
+    background: none;
+    color: inherit;
+  }
+
+  .select option:hover,
+  .select option:focus {
+    outline: none;
+    background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  }
+
+  /* The tick beside the current status goes to the end of its line. */
+  .select option::checkmark {
+    order: 1;
+    margin-left: auto;
+  }
+}

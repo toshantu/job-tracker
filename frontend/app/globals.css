@@ -1,35 +1,128 @@
 @import "tailwindcss";
 
+/* The app's colours: light here, dark below. Change one and it changes everywhere it is used. The landing
+   page uses nothing else; the signed-in pages still have Tailwind's zinc greys until each is redesigned.
+   The browser-tab icon, app/icon.svg, is a separate file with its own copy of --logo. */
 :root {
   --background: #ffffff;
   --foreground: #171717;
-  color-scheme: light;
-}
+  --muted: #5d5d66; /* quieter text */
+  --surface: #fafafa; /* a band set slightly apart from the page */
+  --popover: #ffffff; /* dialogs and menus */
+  --hover: #f4f4f5;
+  --selected: #eeedfd;
+  --line: #e6e6e9; /* thin dividing lines */
+  --edge: #cfcfd5; /* borders of buttons and fields */
+  --track: #ebebee; /* the empty part of a bar */
+  --primary: #171717; /* the main button */
+  --on-primary: #ffffff;
+  --accent: #4f46e5; /* the focus outline, and the next interview */
+  --logo: #4f46e5;
+  --brand: #4f46e5; /* large coloured areas */
+  --on-brand: #ffffff;
+  --on-brand-muted: #e0deff;
+  --brand-ink: color-mix(in srgb, var(--brand) 40%, black); /* text on a white button in those areas */
+  --scrim: rgb(10 8 32 / 0.56); /* dims the page behind a dialog */
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* Statuses and results. Each one also has its own shape or word, so nothing depends on colour alone. */
+  --neutral: #71717a;
+  --info: #2563eb;
+  --warning: #a34a08;
+  --success: #15803d;
+  --danger: #c62828;
+
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 12px 32px rgb(0 0 0 / 0.14);
+  --window-shadow: 0 0 0 1px rgb(20 16 80 / 0.12), 0 28px 60px -24px rgb(18 12 90 / 0.55);
+
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
+    --muted: #a1a1aa;
+    --surface: #000000;
+    --popover: #141416;
+    --hover: #161618;
+    --selected: #1c1b36;
+    --line: #242428;
+    --edge: #3c3c43;
+    --track: #1d1d20;
+    --primary: #ededed;
+    --on-primary: #0a0a0a;
+    --accent: #8e87ff;
+    --brand: #3b34c0;
+    --on-brand-muted: #d6d3ff;
+
+    --neutral: #9b9ba5;
+    --info: #6ba6ff;
+    --warning: #f2ae43;
+    --success: #4fc48a;
+    --danger: #ff7a70;
+
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 16px 40px rgb(0 0 0 / 0.6);
+    --window-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 28px 60px -24px #000000;
+
     /* Tells the browser to draw its own widgets (dropdown lists, date pickers) dark too. */
     color-scheme: dark;
+  }
+}
+
+/* Gives each of them Tailwind classes, such as bg-surface, text-muted and border-line. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-surface: var(--surface);
+  --color-popover: var(--popover);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-track: var(--track);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-logo: var(--logo);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-on-brand-muted: var(--on-brand-muted);
+  --color-brand-ink: var(--brand-ink);
+  --color-neutral: var(--neutral);
+  --color-info: var(--info);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --shadow-popover: var(--popover-shadow);
+  --shadow-window: var(--window-shadow);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+/* In the base layer, so a Tailwind class can still override it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
 }
 
 /* The open list of a <select> is drawn by the browser, so give its options both colours. */
 option {
   background-color: var(--background);
   color: var(--foreground);
+}
+
+/* The page is built once and sent to everyone, so its HTML holds both the landing page and the
+   "Connecting" message. The script in layout.tsx marks <html> when someone was signed in here last time,
+   and these two rules pick the right one before anything is drawn. React takes over from there. */
+html[data-returning] [data-first-paint="visitor"],
+html:not([data-returning]) [data-first-paint="returning"] {
+  display: none;
 }
