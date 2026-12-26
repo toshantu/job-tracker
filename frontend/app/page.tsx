@@ -1,18 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { fetchCurrentUser, isHostBusy, logout, type CurrentUser } from "@/lib/api";
+import { hasSessionHint, setSessionHint } from "@/lib/session-hint";
 import { buttonClass } from "@/lib/ui";
 import { ApplicationsSection } from "./applications-section";
 import { ConnectingNotice } from "./connecting-notice";
 import { KeywordGapAnalyzer } from "./keyword-gap-analyzer";
+import { LandingPage } from "./landing/landing-page";
+import { SignInDialog, type ServerCheck } from "./landing/sign-in-dialog";
 
-type AuthState =
-  | { kind: "loading" }
-  | { kind: "signedOut"; signInError?: string | null }
-  | { kind: "signedIn"; user: CurrentUser }
-  | { kind: "hostBusy" }
-  | { kind: "error"; message: string };
+type AuthState = ServerCheck | { kind: "signedIn"; user: CurrentUser };
 
 // The backend sends a failed sign-in to /?authError=<code>. These are the app's own words for the codes.
 // The value in the address bar is never shown, because anyone can type anything there. A Map is used so
@@ -31,9 +29,23 @@ function takeSignInError(): string | null {
   return SIGN_IN_MESSAGES.get(code) ?? SIGN_IN_FAILED;
 }
 
+// The hint only changes together with the state below, which redraws the page anyway.
+const neverChangesAlone = () => () => {};
+
+// Was someone signed in here last time? The static HTML cannot know, so the answer is null until React
+// has taken over in the browser.
+function useSessionHint(): boolean | null {
+  return useSyncExternalStore<boolean | null>(neverChangesAlone, hasSessionHint, () => null);
+}
+
+const appPage = "mx-auto w-full max-w-3xl flex-1 px-6 py-12";
+
 export default function Home() {
   const [auth, setAuth] = useState<AuthState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // The sign-in dialog: null while it is closed. A failed sign-in opens it with the reason.
+  const [dialog, setDialog] = useState<{ error: string | null } | null>(null);
+  const returning = useSessionHint();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -41,75 +53,90 @@ export default function Home() {
       if (controller.signal.aborted) return;
       if (result.kind === "ok") {
         takeSignInError(); // already signed in, so only tidy the address
+        setSessionHint(true);
+        setDialog(null);
         setAuth({ kind: "signedIn", user: result.data });
       } else if (result.kind === "unauthorized") {
-        setAuth({ kind: "signedOut", signInError: takeSignInError() });
+        const signInError = takeSignInError();
+        setSessionHint(false);
+        if (signInError) setDialog({ error: signInError });
+        setAuth({ kind: "signedOut" });
       } else if (isHostBusy(result.status)) setAuth({ kind: "hostBusy" });
       else setAuth({ kind: "error", message: result.message });
     });
     return () => controller.abort();
   }, [attempt]);
 
-  const handleSignedOut = useCallback(() => setAuth({ kind: "signedOut" }), []);
+  const handleSignedOut = useCallback(() => {
+    setSessionHint(false);
+    window.scrollTo({ top: 0, behavior: "instant" }); // the landing page starts at its top
+    setAuth({ kind: "signedOut" });
+  }, []);
 
   function retry() {
     setAuth({ kind: "loading" });
     setAttempt((n) => n + 1);
   }
 
-  return (
-    <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
-      {auth.kind === "loading" && <ConnectingNotice />}
+  if (auth.kind === "signedIn") {
+    return (
+      <main className={appPage}>
+        <SignedInView key={auth.user.userId} user={auth.user} onSignedOut={handleSignedOut} />
+      </main>
+    );
+  }
 
-      {auth.kind === "hostBusy" && (
+  // Until the server says who this is, the hint decides. A visitor can read the landing page meanwhile,
+  // and hears about a server problem only if they try to sign in. Someone who was signed in here last time
+  // is waiting for their applications, so they see how that is going instead. While the hint is still
+  // null both are in the HTML, and globals.css shows one of them.
+  const answered = auth.kind === "signedOut";
+
+  return (
+    <>
+      {!answered && returning !== false && (
+        <main className={appPage} data-first-paint={returning === null ? "returning" : undefined}>
+          <ServerStatus server={auth} onRetry={retry} />
+        </main>
+      )}
+
+      {(answered || !returning) && (
+        <div data-first-paint={returning === null ? "visitor" : undefined}>
+          <LandingPage onSignIn={() => setDialog({ error: null })} />
+          {dialog && (
+            <SignInDialog server={auth} error={dialog.error} onRetry={retry} onClose={() => setDialog(null)} />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// What someone who was signed in last time sees until the server answers, or when it does not.
+function ServerStatus({ server, onRetry }: { server: ServerCheck; onRetry: () => void }) {
+  return (
+    <>
+      {server.kind === "loading" && <ConnectingNotice />}
+
+      {server.kind === "hostBusy" && (
         <div role="alert" className="space-y-2">
           <h1 className="text-2xl font-semibold tracking-tight">The server is busy right now</h1>
           <p>
-            This app runs on free hosting, and the host is limiting requests right now. This is a 
-            hosting limit, not a problem with your account. Please wait a few minutes, then reload this page.
+            This app runs on free hosting, and the host is limiting requests right now. This is a hosting limit, not a
+            problem with your account. Please wait a few minutes, then reload this page.
           </p>
         </div>
       )}
 
-      {auth.kind === "error" && (
+      {server.kind === "error" && (
         <div role="alert" className="space-y-4">
-          <p>Could not check whether you are signed in. {auth.message}</p>
-          <button type="button" onClick={retry} className={buttonClass}>
+          <p>Could not check whether you are signed in. {server.message}</p>
+          <button type="button" onClick={onRetry} className={buttonClass}>
             Retry
           </button>
         </div>
       )}
-
-      {auth.kind === "signedOut" && (
-        <div className="space-y-6">
-          <h1 className="text-3xl font-semibold tracking-tight">Job Tracker</h1>
-          <p className="text-zinc-600 dark:text-zinc-400">
-            Sign in to track your job applications, interview stages and documents.
-          </p>
-          {auth.signInError && (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-              {auth.signInError}
-            </p>
-          )}
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <a href="/api/auth/google/login" className={buttonClass}>
-              Sign in with Google
-            </a>
-            <a href="/api/auth/github/login" className={buttonClass}>
-              Sign in with GitHub
-            </a>
-          </div>
-        </div>
-      )}
-
-      {auth.kind === "signedIn" && (
-        <SignedInView
-          key={auth.user.userId}
-          user={auth.user}
-          onSignedOut={handleSignedOut}
-        />
-      )}
-    </main>
+    </>
   );
 }
 

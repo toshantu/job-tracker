@@ -1,0 +1,69 @@
+/* The mark of an application's status. An element with .mark and one of the status classes gets it in front
+   of its content. That works on an <option> too, in browsers that let a page style the open list.
+
+   The ring fills up as an application moves along, and a finished one is a solid disc with a sign cut out
+   of it. So a status can be told from its shape, by anyone who does not see the colours apart. */
+
+.mark::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  padding: 2px;
+  border: 1.5px solid var(--colour);
+  border-radius: 50%;
+  background: conic-gradient(var(--colour) var(--filled), transparent 0) content-box;
+}
+
+/* Every ring says how full it is, even at zero. An option inside a <select> would otherwise inherit the
+   value of the current status. */
+.Wishlist {
+  --colour: var(--neutral);
+  --filled: 0%;
+}
+
+.Applied {
+  --colour: var(--info);
+  --filled: 25%;
+}
+
+.Interviewing {
+  --colour: var(--warning);
+  --filled: 50%;
+}
+
+.Offer {
+  --colour: var(--success);
+  --filled: 75%;
+}
+
+.Accepted {
+  --colour: var(--success);
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.1 7.3l2 2 3.8-4.5'/%3E%3C/svg%3E");
+}
+
+.Rejected {
+  --colour: var(--danger);
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M4.8 4.8l4.4 4.4M9.2 4.8L4.8 9.2'/%3E%3C/svg%3E");
+}
+
+.Withdrawn {
+  --colour: var(--neutral);
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M4 7h6'/%3E%3C/svg%3E");
+}
+
+.Wishlist::before {
+  border-style: dashed;
+}
+
+/* Two masks, and "exclude" keeps what is in one but not the other: the whole disc without the sign. */
+.Accepted::before,
+.Rejected::before,
+.Withdrawn::before {
+  background: var(--colour);
+  mask:
+    var(--sign),
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}

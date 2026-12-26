@@ -25,13 +25,14 @@ function signedInRoutes(overrides: Record<string, FakeRoute> = {}): Record<strin
 }
 
 const analyzerHeading = () => screen.findByRole("heading", { name: "Check a job description against your CV" });
+const landingHeading = () => screen.findByRole("heading", { name: "Know where every job application stands" });
 
 describe("Home: where the analyzer appears", () => {
   it("is not offered to someone who is signed out", async () => {
     const { requests } = fakeFetch({ "GET /api/auth/me": () => new Response(null, { status: 401 }) });
     render(<Home />);
 
-    expect(await screen.findByRole("link", { name: "Sign in with Google" })).toBeTruthy();
+    expect(await landingHeading()).toBeTruthy();
 
     expect(screen.queryByRole("heading", { name: "Check a job description against your CV" })).toBeNull();
     expect(screen.queryByLabelText("CV")).toBeNull();
@@ -71,7 +72,7 @@ describe("Home: where the analyzer appears", () => {
 });
 
 describe("Home: the end of a session", () => {
-  it("returns to the sign-in view when the session ends during an analysis", async () => {
+  it("returns to the landing page when the session ends during an analysis", async () => {
     fakeFetch(signedInRoutes({ "POST /api/ai/keyword-gap": () => new Response(null, { status: 401 }) }));
     const user = userEvent.setup();
     render(<Home />);
@@ -83,7 +84,7 @@ describe("Home: the end of a session", () => {
 
     await user.click(screen.getByRole("button", { name: "Analyze" }));
 
-    expect(await screen.findByRole("link", { name: "Sign in with GitHub" })).toBeTruthy();
+    expect(await landingHeading()).toBeTruthy();
     expect(screen.queryByLabelText("CV")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -99,7 +100,7 @@ describe("Home: the end of a session", () => {
 
     await user.click(screen.getByRole("button", { name: "Sign out" }));
 
-    expect(await screen.findByRole("link", { name: "Sign in with Google" })).toBeTruthy();
+    expect(await landingHeading()).toBeTruthy();
     expect(screen.queryByLabelText("CV")).toBeNull();
     expect(document.body.textContent).not.toContain(CV_TEXT);
   });
