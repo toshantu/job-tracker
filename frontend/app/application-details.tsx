@@ -1,6 +1,8 @@
 "use client";
 
-import type { InterviewStage, JobApplication } from "@/lib/api";
+import type { ReactNode } from "react";
+import type { JobApplication } from "@/lib/api";
+import { stagesInOrder } from "@/lib/application-view";
 import {
   createDocument,
   createStage,
@@ -13,8 +15,14 @@ import {
   type SaveResult,
   type StageInput,
 } from "@/lib/applications-api";
-import { buttonClass } from "@/lib/ui";
-import { DocumentForm, formatWhen, StageForm } from "./detail-forms";
+import { dayToDate, relativeDay, shortDay, shortTime } from "@/lib/dates";
+import { outlineButton, smallButton } from "@/lib/ui";
+import styles from "./applications/applications.module.css";
+import { ConfirmDelete } from "./applications/confirm-delete";
+import { stageKind } from "./applications/stage-kind";
+import { DocumentForm, StageForm } from "./detail-forms";
+import { Icon } from "./icons";
+import { TimelineItem } from "./stages";
 
 type Kind = "stage" | "document";
 
@@ -24,84 +32,65 @@ export type DetailTask =
   | { kind: "edit"; of: Kind; id: number }
   | { kind: "delete"; of: Kind; id: number; busy: boolean; error: string | null };
 
-// Soonest first, and stages without a time last.
-function byTime(a: InterviewStage, b: InterviewStage): number {
-  const time = (stage: InterviewStage) => (stage.scheduledAt === null ? Infinity : Date.parse(stage.scheduledAt));
-  return time(a) - time(b) || a.id - b.id;
-}
-
 function replaceOrAdd<T extends { id: number }>(items: T[], saved: T): T[] {
   return items.some((item) => item.id === saved.id)
     ? items.map((item) => (item.id === saved.id ? saved : item))
     : [...items, saved];
 }
 
-function ItemRow({
+// What can be done with one stage or document.
+function ItemActions({
   what,
   name,
-  meta,
-  notes,
-  canStart,
-  confirm,
   onEdit,
-  onAskDelete,
   onDelete,
-  onCancel,
 }: {
   what: Kind;
   name: string;
-  meta: string;
-  notes: string | null;
-  canStart: boolean;
-  confirm: { busy: boolean; error: string | null } | null;
   onEdit: () => void;
-  onAskDelete: () => void;
   onDelete: () => void;
-  onCancel: () => void;
 }) {
   return (
-    <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-800">
-      <div>
-        <p className="text-sm font-medium break-words">{name}</p>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">{meta}</p>
+    <span className={styles.itemActions}>
+      <button type="button" aria-label={`Edit ${what} ${name}`} onClick={onEdit}>
+        Edit
+      </button>
+      <button type="button" aria-label={`Delete ${what} ${name}`} onClick={onDelete}>
+        Delete
+      </button>
+    </span>
+  );
+}
+
+function Part({
+  title,
+  addLabel,
+  onAdd,
+  children,
+}: {
+  title: string;
+  addLabel: string;
+  onAdd: (() => void) | null; // null while something else is open
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={title} className="mt-8">
+      <div className="flex min-h-11 items-center justify-between gap-2 sm:min-h-9">
+        <h3 className="text-base leading-[22px] font-semibold">{title}</h3>
+        {onAdd && (
+          <button type="button" onClick={onAdd} className={`${outlineButton} ${smallButton}`}>
+            {addLabel}
+          </button>
+        )}
       </div>
-      {notes && <p className="text-sm break-words whitespace-pre-wrap">{notes}</p>}
-
-      {canStart && (
-        <div className="flex gap-3">
-          <button type="button" aria-label={`Edit ${what} ${name}`} onClick={onEdit} className={buttonClass}>
-            Edit
-          </button>
-          <button type="button" aria-label={`Delete ${what} ${name}`} onClick={onAskDelete} className={buttonClass}>
-            Delete
-          </button>
-        </div>
-      )}
-
-      {confirm && (
-        <div className="space-y-2">
-          <p className="text-sm">Delete this {what}?</p>
-          <div className="flex gap-3">
-            <button type="button" disabled={confirm.busy} onClick={onDelete} className={buttonClass}>
-              {confirm.busy ? "Deleting..." : "Yes, delete"}
-            </button>
-            <button type="button" disabled={confirm.busy} onClick={onCancel} className={buttonClass}>
-              Cancel
-            </button>
-          </div>
-          {confirm.error && (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-              {confirm.error}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
+      {children}
+    </section>
   );
 }
 
 export function ApplicationDetails({
   app,
+  now,
   task,
   canStart,
   setTask,
@@ -109,8 +98,9 @@ export function ApplicationDetails({
   onSignedOut,
 }: {
   app: JobApplication;
+  now: Date;
   task: DetailTask | null;
-  // False while anything else on the page is open, so half-typed text cannot be lost.
+  // False while anything else in the panel is open, so half-typed text cannot be lost.
   canStart: boolean;
   setTask: (task: DetailTask | null) => void;
   onChange: (update: (app: JobApplication) => JobApplication) => void;
@@ -162,91 +152,107 @@ export function ApplicationDetails({
   }
 
   const editing = (of: Kind, id: number) => task?.kind === "edit" && task.of === of && task.id === id;
-  const confirming = (of: Kind, id: number) =>
-    task?.kind === "delete" && task.of === of && task.id === id ? task : null;
-  const rowActions = (of: Kind, id: number) => ({
-    what: of,
-    canStart,
-    confirm: confirming(of, id),
-    onEdit: () => setTask({ kind: "edit", of, id }),
-    onAskDelete: () => setTask({ kind: "delete", of, id, busy: false, error: null }),
-    onDelete: () => remove(of, id),
-    onCancel: () => setTask(null),
-  });
+  const actions = (of: Kind, id: number, name: string) =>
+    canStart && (
+      <ItemActions
+        what={of}
+        name={name}
+        onEdit={() => setTask({ kind: "edit", of, id })}
+        onDelete={() => setTask({ kind: "delete", of, id, busy: false, error: null })}
+      />
+    );
+  const question = (of: Kind, id: number) =>
+    task?.kind === "delete" &&
+    task.of === of &&
+    task.id === id && (
+      <ConfirmDelete
+        question={`Delete this ${of}?`}
+        busy={task.busy}
+        error={task.error}
+        onDelete={() => remove(of, id)}
+        onCancel={() => setTask(null)}
+      />
+    );
+  const adding = (of: Kind) => task?.kind === "add" && task.of === of;
+  const startAdding = (of: Kind) => (canStart ? () => setTask({ kind: "add", of }) : null);
 
-  const stages = [...app.interviewStages].sort(byTime);
   const documents = [...app.documents].sort((a, b) => a.id - b.id);
+  const applied = dayToDate(app.dateApplied);
 
   return (
-    <div className="space-y-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-      <section aria-label="Interview stages" className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">Interview stages</h3>
-          {canStart && (
-            <button type="button" onClick={() => setTask({ kind: "add", of: "stage" })} className={buttonClass}>
-              Add stage
-            </button>
+    <>
+      <Part title="Interview stages" addLabel="Add stage" onAdd={startAdding("stage")}>
+        <ol className="mt-3">
+          {app.status === "Wishlist" ? (
+            <TimelineItem kind="Pending" title="Not applied yet" />
+          ) : (
+            <TimelineItem
+              kind="Applied"
+              title="Applied"
+              when={`${shortDay(applied, now)}, ${relativeDay(applied, now)}`}
+            />
           )}
-        </div>
-        {stages.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">No stages yet.</p>}
-        {stages.length > 0 && (
-          <ul className="space-y-2">
-            {stages.map((stage) => (
-              <li key={stage.id}>
-                {editing("stage", stage.id) ? (
-                  <StageForm initial={stage} onSave={saveStage(stage.id)} onCancel={() => setTask(null)} />
-                ) : (
-                  <ItemRow
-                    name={stage.stageName}
-                    meta={`${stage.scheduledAt ? formatWhen(stage.scheduledAt) : "Not scheduled"} · ${stage.outcome}`}
-                    notes={stage.notes}
-                    {...rowActions("stage", stage.id)}
-                  />
-                )}
+          {stagesInOrder(app.interviewStages).map((stage) =>
+            editing("stage", stage.id) ? (
+              <li key={stage.id} className="pb-[18px]">
+                <StageForm initial={stage} onSave={saveStage(stage.id)} onCancel={() => setTask(null)} />
               </li>
-            ))}
+            ) : (
+              <TimelineItem
+                key={stage.id}
+                kind={stageKind(stage)}
+                title={stage.stageName}
+                result={stage.outcome}
+                when={describeTime(stage.scheduledAt, now)}
+                notes={stage.notes}
+                actions={actions("stage", stage.id, stage.stageName)}
+              >
+                {question("stage", stage.id)}
+              </TimelineItem>
+            ),
+          )}
+        </ol>
+        {adding("stage") && <StageForm onSave={saveStage()} onCancel={() => setTask(null)} />}
+      </Part>
+
+      <Part title="Documents" addLabel="Add document" onAdd={startAdding("document")}>
+        {documents.length > 0 && (
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {documents.map((doc) =>
+              editing("document", doc.id) ? (
+                <li key={doc.id} className="pt-1 pb-3">
+                  <DocumentForm initial={doc} onSave={saveDocument(doc.id)} onCancel={() => setTask(null)} />
+                </li>
+              ) : (
+                <li key={doc.id} className="relative flex gap-2.5 py-2.5">
+                  <Icon name="document" className="mt-[2.5px] size-4 text-muted" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex gap-3.5">
+                      <span className="min-w-0 flex-1 break-words">{doc.label}</span>
+                      <span className="shrink-0 text-muted">{DOCUMENT_TYPES[doc.type]}</span>
+                      {actions("document", doc.id, doc.label)}
+                    </div>
+                    {doc.notes && (
+                      <p className="mt-[3px] text-sm text-pretty break-words whitespace-pre-wrap">{doc.notes}</p>
+                    )}
+                    {question("document", doc.id)}
+                  </div>
+                </li>
+              ),
+            )}
           </ul>
         )}
-        {task?.kind === "add" && task.of === "stage" && (
-          <StageForm onSave={saveStage()} onCancel={() => setTask(null)} />
-        )}
-      </section>
-
-      <section aria-label="Documents" className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">Documents</h3>
-          {canStart && (
-            <button type="button" onClick={() => setTask({ kind: "add", of: "document" })} className={buttonClass}>
-              Add document
-            </button>
-          )}
-        </div>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        {adding("document") && <DocumentForm onSave={saveDocument()} onCancel={() => setTask(null)} />}
+        <p className="mt-3 text-sm text-pretty text-muted">
           A note of which CV or cover letter you sent. No files are uploaded.
         </p>
-        {documents.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">No documents yet.</p>}
-        {documents.length > 0 && (
-          <ul className="space-y-2">
-            {documents.map((doc) => (
-              <li key={doc.id}>
-                {editing("document", doc.id) ? (
-                  <DocumentForm initial={doc} onSave={saveDocument(doc.id)} onCancel={() => setTask(null)} />
-                ) : (
-                  <ItemRow
-                    name={doc.label}
-                    meta={DOCUMENT_TYPES[doc.type]}
-                    notes={doc.notes}
-                    {...rowActions("document", doc.id)}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {task?.kind === "add" && task.of === "document" && (
-          <DocumentForm onSave={saveDocument()} onCancel={() => setTask(null)} />
-        )}
-      </section>
-    </div>
+      </Part>
+    </>
   );
+}
+
+function describeTime(scheduledAt: string | null, now: Date): string {
+  if (scheduledAt === null) return "Not scheduled";
+  const at = new Date(scheduledAt);
+  return `${shortTime(at, now)}, ${relativeDay(at, now)}`;
 }

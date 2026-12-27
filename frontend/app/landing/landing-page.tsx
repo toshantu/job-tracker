@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { largeButton, outlineButton, primaryButton, regularButton } from "@/lib/ui";
+import { Logo } from "../icons";
 import { StageMark, type StageKind } from "../stage-mark";
 import styles from "./landing-page.module.css";
 import { WorkingExample } from "./working-example";
@@ -74,22 +75,6 @@ function Header({ onSignIn }: SignInProps) {
         </button>
       </div>
     </header>
-  );
-}
-
-function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" className="size-[26px]">
-      <rect width="32" height="32" rx="7" className="fill-logo" />
-      <path
-        d="M9 16.5l4.5 4.5L23 11"
-        fill="none"
-        className="stroke-on-brand"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }
 

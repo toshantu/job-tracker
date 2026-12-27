@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ApplicationDocument, InterviewStage, JobApplication } from "@/lib/api";
@@ -42,23 +42,26 @@ function application(overrides: Partial<JobApplication> = {}): JobApplication {
 const STAGES = "/api/job-applications/5/interview-stages";
 const DOCUMENTS = "/api/job-applications/5/documents";
 
+const row = () => within(screen.getByRole("rowheader")).getByRole("button");
 const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 const missing = (name: string) => screen.queryByRole("button", { name }) === null;
 const box = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 const stageList = () => within(screen.getByRole("region", { name: "Interview stages" }));
+const documentList = () => within(screen.getByRole("region", { name: "Documents" }));
 
 async function setup(routes: Record<string, FakeRoute>, item: JobApplication = application()) {
   const fake = fakeFetch({ "GET /api/job-applications": () => json(200, [item]), ...routes });
   const onSignedOut = vi.fn();
   const user = userEvent.setup();
   render(<ApplicationsSection onSignedOut={onSignedOut} />);
-  await user.click(await screen.findByRole("button", { name: "Stages and documents for Acme Example, Engineer" }));
+  await waitFor(row);
+  await user.click(row());
   const writes = () => fake.requests.filter((request) => request.method !== "GET");
   return { user, onSignedOut, writes };
 }
 
-describe("the stages and documents panel", () => {
-  it("lists stages soonest first, with unscheduled ones last", async () => {
+describe("the stages and documents of an application", () => {
+  it("start with the day of applying, then the stages, soonest first and unscheduled ones last", async () => {
     await setup(
       {},
       application({
@@ -72,31 +75,38 @@ describe("the stages and documents panel", () => {
 
     const rows = stageList().getAllByRole("listitem").map((row) => row.textContent);
 
-    expect(rows[0]).toContain("Phone screen");
-    expect(rows[1]).toContain("Later");
-    expect(rows[2]).toContain("Not booked");
-    expect(rows[2]).toContain("Not scheduled");
+    expect(rows[0]).toContain("Applied");
+    expect(rows[1]).toContain("Phone screen");
+    expect(rows[2]).toContain("Later");
+    expect(rows[3]).toContain("Not booked");
+    expect(rows[3]).toContain("Not scheduled");
   });
 
-  it("offers nothing else while a form is open", async () => {
+  it("do not claim that a Wishlist item was applied for", async () => {
+    await setup({}, application({ status: "Wishlist" }));
+
+    expect(stageList().getAllByRole("listitem")[0].textContent).toBe("Not applied yet");
+  });
+
+  it("offer nothing else while a form is open", async () => {
     const { user } = await setup({});
 
     await user.click(button("Add stage"));
 
-    expect(missing("Add application")).toBe(true);
-    expect(missing("Edit Acme Example, Engineer")).toBe(true);
-    expect(missing("Hide stages and documents for Acme Example, Engineer")).toBe(true);
+    expect(missing("Edit")).toBe(true);
+    expect(missing("Delete application")).toBe(true);
     expect(missing("Add document")).toBe(true);
     expect(missing("Edit document CV version 1")).toBe(true);
 
     await user.click(button("Cancel"));
 
-    expect(missing("Add application")).toBe(false);
+    expect(missing("Edit")).toBe(false);
+    expect(missing("Add document")).toBe(false);
   });
 });
 
 describe("interview stages", () => {
-  it("sends the time in UTC and counts the new stage", async () => {
+  it("sends the time in UTC and lists the new stage", async () => {
     const saved: InterviewStage = { ...phoneScreen, id: 8, stageName: "Technical", notes: null };
     const { user, writes } = await setup({ [`POST ${STAGES}`]: () => json(201, saved) });
 
@@ -105,7 +115,8 @@ describe("interview stages", () => {
     fireEvent.change(box("Date and time"), { target: { value: "2027-02-01T10:00" } });
     await user.click(button("Save"));
 
-    expect(await screen.findByText(/2 interview stages/)).toBeTruthy();
+    await waitFor(() => expect(stageList().getAllByRole("listitem")).toHaveLength(3));
+    expect(stageList().getByText("Technical")).toBeTruthy();
     expect(writes()).toHaveLength(1);
     expect(writes()[0].body).toEqual({
       stageName: "Technical",
@@ -125,7 +136,8 @@ describe("interview stages", () => {
     await user.selectOptions(box("Outcome"), "Passed");
     await user.click(button("Save"));
 
-    expect(await screen.findByText(/· Passed/)).toBeTruthy();
+    expect(await stageList().findByText("Passed")).toBeTruthy();
+    expect(row().closest("tr")!.textContent).not.toContain("Record how it went");
     expect(writes()[0].body).toEqual({
       stageName: "Phone screen",
       scheduledAt: "2027-01-05T04:30:00+00:00",
@@ -144,8 +156,8 @@ describe("interview stages", () => {
     await user.click(button("Delete stage Phone screen"));
     await user.click(button("Yes, delete"));
 
-    expect(await screen.findByText("No stages yet.")).toBeTruthy();
-    expect(screen.getByText(/0 interview stages/)).toBeTruthy();
+    await waitFor(() => expect(stageList().getAllByRole("listitem")).toHaveLength(1));
+    expect(stageList().queryByText("Phone screen")).toBeNull();
   });
 
   it("keeps the typed text after a failed save and does not retry", async () => {
@@ -171,6 +183,23 @@ describe("interview stages", () => {
   });
 });
 
+describe("typed text that is not saved", () => {
+  it.each([
+    ["a stage", "Add stage", "Stage"],
+    ["a document", "Add document", "Label"],
+  ])("is not lost without a question: %s", async (_name, opener, field) => {
+    const { user } = await setup({});
+    await user.click(button(opener));
+    await user.type(box(field), "Half a na");
+
+    await user.click(button("Close"));
+
+    expect(screen.getByRole("dialog").textContent).toContain("You have changes that are not saved.");
+    await user.click(button("Keep editing"));
+    expect(box(field).value).toBe("Half a na");
+  });
+});
+
 describe("documents", () => {
   it("adds one with its type and label", async () => {
     const saved: ApplicationDocument = { id: 9, type: "CoverLetter", label: "Letter v2", notes: null };
@@ -181,7 +210,8 @@ describe("documents", () => {
     await user.type(box("Label"), " Letter v2 ");
     await user.click(button("Save"));
 
-    expect(await screen.findByText(/2 documents/)).toBeTruthy();
+    await waitFor(() => expect(documentList().getAllByRole("listitem")).toHaveLength(2));
+    expect(documentList().getByText("Letter v2")).toBeTruthy();
     expect(writes()[0].body).toEqual({ type: "CoverLetter", label: "Letter v2", notes: null });
   });
 
@@ -191,12 +221,12 @@ describe("documents", () => {
     await user.click(button("Delete document CV version 1"));
     await user.click(button("Yes, delete"));
 
-    expect(await screen.findByText("No documents yet.")).toBeTruthy();
+    await waitFor(() => expect(documentList().queryByRole("listitem")).toBeNull());
   });
 });
 
 describe("the notes limit", () => {
-  it.each(["Add stage", "Add document", "Edit Acme Example, Engineer"])(
+  it.each(["Add stage", "Add document", "Edit"])(
     "blocks saving more than 5000 characters (%s)",
     async (opener) => {
       const { user } = await setup({});

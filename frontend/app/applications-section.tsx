@@ -1,7 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useOptimistic,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { fetchJobApplications, isHostBusy, type ApplicationStatus, type JobApplication } from "@/lib/api";
+import { groupApplications, matchesSearch, upcomingInterviews } from "@/lib/application-view";
 import {
   createApplication,
   deleteApplication,
@@ -9,10 +18,22 @@ import {
   type ApplicationInput,
   type SaveResult,
 } from "@/lib/applications-api";
-import { buttonClass } from "@/lib/ui";
-import { ApplicationDetails, type DetailTask } from "./application-details";
-import { ApplicationForm } from "./application-form";
-import { formatDay } from "./detail-forms";
+import { createSaveQueue } from "@/lib/save-queue";
+import { NARROW_SIZES, WIDE_SIZES } from "@/lib/status-map";
+import { largeButton, outlineButton, regularButton } from "@/lib/ui";
+import { appColumn, BottomBar } from "./app-frame";
+import { ApplicationGroups } from "./applications/application-groups";
+import styles from "./applications/applications.module.css";
+import { ApplicationPanel, NewApplicationPanel } from "./applications/details-panel";
+import { Notice, type NoticeContent } from "./applications/notice";
+import { Opening, PageTitle } from "./applications/opening";
+import { SoFar } from "./applications/so-far";
+import { StatusMap } from "./applications/status-map";
+import { UnsavedContext, UnsavedDialog } from "./applications/unsaved";
+import { useBackButton } from "./applications/use-back-button";
+import { useNow } from "./applications/use-now";
+import { WaitingPage } from "./applications/waiting-page";
+import { Icon } from "./icons";
 
 type ListState =
   | { kind: "loading" }
@@ -20,45 +41,56 @@ type ListState =
   | { kind: "hostBusy" }
   | { kind: "error"; message: string };
 
-// One thing is open at a time, so half-typed text cannot be lost by opening something else.
-type Mode =
-  | { kind: "browsing" }
-  | { kind: "adding" }
-  | { kind: "editing"; id: number }
-  | { kind: "deleting"; id: number; busy: boolean; error: string | null }
-  | { kind: "detail"; id: number; task: DetailTask }; // a stage or document is being worked on
+// What is open beside the list: one application, or the form for a new one.
+type Panel = { kind: "new" } | { kind: "application"; id: number };
 
-const statusClasses: Record<ApplicationStatus, string> = {
-  Wishlist: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200",
-  Applied: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200",
-  Interviewing: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
-  Offer: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
-  Accepted: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200",
-  Rejected: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
-  Withdrawn: "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
-};
+const NONE: JobApplication[] = [];
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
+// The heights of the rows, for the stylesheet. The curve of the map is worked out from the same numbers.
+const SIZES = Object.fromEntries(
+  Object.entries({ wide: WIDE_SIZES, narrow: NARROW_SIZES }).flatMap(([name, sizes]) => [
+    [`--${name}-heading`, `${sizes.heading}px`],
+    [`--${name}-row`, `${sizes.row}px`],
+    [`--${name}-closed-row`, `${sizes.closedRow}px`],
+    [`--${name}-gap`, `${sizes.gap}px`],
+  ]),
+) as CSSProperties;
 
 // The server's order: newest date first, then newest record.
 function sorted(items: JobApplication[]): JobApplication[] {
   return [...items].sort((a, b) => b.dateApplied.localeCompare(a.dateApplied) || b.id - a.id);
 }
 
+function withStatus(items: JobApplication[], move: { id: number; status: ApplicationStatus }): JobApplication[] {
+  return items.map((item) => (item.id === move.id ? { ...item, status: move.status } : item));
+}
+
 export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }) {
   const [list, setList] = useState<ListState>({ kind: "loading" });
-  const [mode, setMode] = useState<Mode>({ kind: "browsing" });
   const [attempt, setAttempt] = useState(0);
-  const [openId, setOpenId] = useState<number | null>(null); // whose stages and documents show
+  const [panel, setPanel] = useState<(Panel & { slideIn: boolean }) | null>(null);
+  const [search, setSearch] = useState("");
+  const [notice, setNotice] = useState<NoticeContent | null>(null);
+  const [freshId, setFreshId] = useState<number | null>(null); // just added or moved
+  const now = useNow();
+
+  // The list on screen can be ahead of the server by a status change that is still being saved. React drops
+  // the change by itself when the save is over, and what the server said takes its place.
+  const saved = list.kind === "loaded" ? list.items : NONE;
+  const [items, showMove] = useOptimistic(saved, withStatus);
+
+  // What the server last said about each application. A save sends every field, so it has to start from here.
+  const newest = useRef(new Map<number, JobApplication>());
+  const [inOrder] = useState(createSaveQueue);
 
   useEffect(() => {
     const controller = new AbortController();
     fetchJobApplications(controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      if (result.kind === "ok") setList({ kind: "loaded", items: result.data });
-      else if (result.kind === "unauthorized") onSignedOut();
+      if (result.kind === "ok") {
+        newest.current = new Map(result.data.map((item) => [item.id, item]));
+        setList({ kind: "loaded", items: result.data });
+      } else if (result.kind === "unauthorized") onSignedOut();
       else if (isHostBusy(result.status)) setList({ kind: "hostBusy" });
       else setList({ kind: "error", message: result.message });
     });
@@ -77,16 +109,107 @@ export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }
     );
   }
 
-  function changeOne(id: number, update: (app: JobApplication) => JobApplication) {
-    change((items) => items.map((item) => (item.id === id ? update(item) : item)));
+  function changeOne(id: number, update: (application: JobApplication) => JobApplication) {
+    change((all) => all.map((item) => (item.id === id ? update(item) : item)));
   }
 
-  function finishSave(result: SaveResult<JobApplication>): string | null {
-    if (result.kind === "ok") {
-      change((items) => [...items.filter((item) => item.id !== result.data.id), result.data]);
-      setMode({ kind: "browsing" });
-      return null;
-    }
+  function update(id: number, input: () => ApplicationInput) {
+    return inOrder(id, async () => {
+      const result = await updateApplication(id, input());
+      if (result.kind === "ok") newest.current.set(id, result.data);
+      return result;
+    });
+  }
+
+  // Takes over what was saved, except the stages and documents. Those are saved by themselves, and one that
+  // was added while this save was on its way is not in its answer.
+  function takeOver(answer: JobApplication) {
+    changeOne(answer.id, ({ interviewStages, documents }) => ({ ...answer, interviewStages, documents }));
+  }
+
+  // ---- Where the keyboard goes ----------------------------------------------------------------------
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  const rowOf = (id: number) => pageRef.current?.querySelector<HTMLElement>(`[data-application="${id}"]`);
+
+  // Something to do as soon as the page has been drawn again.
+  const afterDrawing = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    afterDrawing.current?.();
+    afterDrawing.current = null;
+  });
+
+  // A row that moves to another group is made anew there, and the keyboard is dropped with the old one. When
+  // that has happened, this puts it back on the status of the row.
+  const following = useRef<number | null>(null);
+  useEffect(() => {
+    if (following.current === null || document.activeElement !== document.body) return;
+    rowOf(following.current)?.querySelector("select")?.focus({ preventScroll: true });
+    following.current = null;
+  });
+  const followIfFocused = (id: number) => {
+    following.current = rowOf(id)?.contains(document.activeElement) ? id : null;
+  };
+
+  // ---- What is open beside the list ----------------------------------------------------------------
+
+  // Forms report here whether they hold text that is not saved.
+  const unsaved = useRef(false);
+  const reportUnsaved = useCallback((value: boolean) => {
+    unsaved.current = value;
+  }, []);
+  // What they were about to do when the page had to ask about that text first.
+  const [heldBack, setHeldBack] = useState<{ go: () => void } | null>(null);
+
+  function unlessUnsaved(go: () => void) {
+    if (unsaved.current) setHeldBack({ go });
+    else go();
+  }
+
+  const cameFrom = useRef<Element | null>(null);
+
+  const { addStep, removeStep } = useBackButton(() => {
+    if (unsaved.current) addStep(); // they are still here until they have answered
+    unlessUnsaved(closePanel);
+  });
+
+  function openPanel(next: Panel) {
+    const isOpen =
+      next.kind === "new" ? panel?.kind === "new" : panel?.kind === "application" && panel.id === next.id;
+    if (isOpen) return;
+    const focused = document.activeElement;
+    unlessUnsaved(() => {
+      if (panel === null) {
+        cameFrom.current = focused === document.body ? null : focused;
+        addStep();
+      }
+      setPanel({ ...next, slideIn: panel === null });
+    });
+  }
+
+  function closePanel() {
+    const id = panel?.kind === "application" ? panel.id : null;
+    afterDrawing.current = () => {
+      // Back to where they came from. That can be gone: a row moves when its status changes.
+      const back = cameFrom.current?.isConnected
+        ? cameFrom.current
+        : id !== null && rowOf(id)?.querySelector("button");
+      if (back instanceof HTMLElement) back.focus({ preventScroll: true });
+      else pageRef.current?.focus({ preventScroll: true });
+    };
+    setPanel(null);
+    removeStep();
+  }
+
+  // A save can take a while, and by then they may have opened something else, which has to stay.
+  const panelNow = useRef(panel);
+  useEffect(() => {
+    panelNow.current = panel;
+  }, [panel]);
+
+  // ---- Saving ----------------------------------------------------------------------------------------
+
+  function whyNot(result: Exclude<SaveResult<unknown>, { kind: "ok" }>): string | null {
     if (result.kind === "unauthorized") {
       onSignedOut();
       return null;
@@ -95,165 +218,244 @@ export function ApplicationsSection({ onSignedOut }: { onSignedOut: () => void }
     return result.message;
   }
 
-  const add = async (input: ApplicationInput) => finishSave(await createApplication(input));
-  const save = (id: number) => async (input: ApplicationInput) => finishSave(await updateApplication(id, input));
+  async function add(input: ApplicationInput): Promise<string | null> {
+    const result = await createApplication(input);
+    if (result.kind !== "ok") return whyNot(result);
 
-  async function remove(id: number) {
-    setMode({ kind: "deleting", id, busy: true, error: null });
-    const result = await deleteApplication(id);
-
-    if (result.kind === "unauthorized") onSignedOut();
-    else if (result.kind === "error") setMode({ kind: "deleting", id, busy: false, error: result.message });
-    else {
-      // "gone" means it was already deleted, which is what was asked for.
-      change((items) => items.filter((item) => item.id !== id));
-      setMode({ kind: "browsing" });
+    const { id } = result.data;
+    newest.current.set(id, result.data);
+    change((all) => [...all, result.data]);
+    setFreshId(id);
+    if (panelNow.current?.kind === "new") {
+      setPanel(null);
+      removeStep();
+      setSearch(""); // it might hide the new one
+      afterDrawing.current = () => {
+        rowOf(id)?.scrollIntoView({ block: "center" });
+        rowOf(id)?.querySelector("button")?.focus({ preventScroll: true });
+      };
     }
+    return null;
   }
 
+  async function save(id: number, input: ApplicationInput): Promise<string | null> {
+    const result = await update(id, () => input);
+    if (result.kind !== "ok") return whyNot(result);
+    takeOver(result.data);
+    return null;
+  }
+
+  async function remove(id: number): Promise<string | null> {
+    const result = await inOrder(id, () => deleteApplication(id));
+    // "gone" means it was already deleted, which is what was asked for.
+    if (result.kind !== "ok" && result.kind !== "gone") return whyNot(result);
+    change((all) => all.filter((item) => item.id !== id));
+    setNotice((current) => (current?.id === id ? null : current));
+    if (panelNow.current?.kind === "application" && panelNow.current.id === id) closePanel();
+    return null;
+  }
+
+  // The row moves to its new group at once. If saving fails, it goes back and the notice says why.
+  function move(id: number, status: ApplicationStatus) {
+    const before = items.find((item) => item.id === id);
+    if (!before || before.status === status) return;
+    const { company, status: from } = before;
+    const undoing = notice?.kind === "moved" && notice.id === id && notice.from === status;
+
+    setNotice(undoing ? null : { kind: "moved", id, company, from, to: status });
+    setFreshId(id);
+    // "Undo" is gone with the notice, so the keyboard goes to the row as well.
+    if (undoing) following.current = id;
+    else followIfFocused(id);
+
+    startTransition(async () => {
+      showMove({ id, status });
+      const result = await update(id, () => ({ ...asInput(newest.current.get(id)!), status }));
+
+      // After waiting, React no longer knows that this belongs to the same change.
+      startTransition(() => {
+        followIfFocused(id);
+        if (result.kind === "ok") takeOver(result.data);
+        else {
+          const message = whyNot(result);
+          if (message !== null) setNotice({ kind: "failed", id, company, to: status, message });
+        }
+      });
+    });
+  }
+
+  // ---- The page --------------------------------------------------------------------------------------
+
+  if (list.kind !== "loaded") {
+    return (
+      <>
+        <WaitingPage loading={list.kind === "loading"} message={<ListProblem list={list} onRetry={retry} />} />
+        <BottomBar view="applications" />
+      </>
+    );
+  }
+
+  const groups = groupApplications(items.filter((item) => matchesSearch(item, search)));
+  const found = groups.some((group) => group.applications.length > 0);
+  const inPanel = panel?.kind === "application" ? items.find((item) => item.id === panel.id) : undefined;
+  const openNew = () => openPanel({ kind: "new" });
+  const open = (id: number) => openPanel({ kind: "application", id });
+  const close = () => unlessUnsaved(closePanel);
+
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Your applications</h1>
-        {list.kind === "loaded" && mode.kind === "browsing" && (
-          <button type="button" onClick={() => setMode({ kind: "adding" })} className={buttonClass}>
-            Add application
-          </button>
+    <UnsavedContext value={reportUnsaved}>
+      <div ref={pageRef} tabIndex={-1} className={`${styles.page} @container outline-none`} style={SIZES}>
+        {items.length === 0 ? (
+          <FirstApplication onAdd={openNew} />
+        ) : (
+          <>
+            <Opening
+              applications={items}
+              now={now}
+              search={search}
+              onSearch={setSearch}
+              onAdd={openNew}
+              onOpen={open}
+            />
+            <StatusMap
+              applications={items}
+              shown={groups}
+              next={upcomingInterviews(items, now)[0]}
+              onAdd={openNew}
+              onOpen={open}
+            />
+            <div className={appColumn}>
+              <div className={styles.list}>
+                {found ? (
+                  <ApplicationGroups
+                    groups={groups}
+                    now={now}
+                    openId={inPanel?.id ?? null}
+                    freshId={freshId}
+                    onOpen={open}
+                    onMove={(application, status) => move(application.id, status)}
+                  />
+                ) : (
+                  <p className="px-3 pt-16 text-muted">No applications match “{search.trim()}”.</p>
+                )}
+              </div>
+            </div>
+            <SoFar applications={items} now={now} />
+          </>
         )}
       </div>
 
-      {list.kind === "loading" && (
-        <p role="status" className="text-zinc-600 dark:text-zinc-400">
-          Loading applications...
+      {panel?.kind === "new" && (
+        <NewApplicationPanel slideIn={panel.slideIn} onSave={add} onCancel={closePanel} onClose={close} />
+      )}
+      {panel && inPanel && (
+        <ApplicationPanel
+          key={inPanel.id}
+          application={inPanel}
+          now={now}
+          slideIn={panel.slideIn}
+          onMove={(status) => move(inPanel.id, status)}
+          onSave={(input) => save(inPanel.id, input)}
+          onDelete={() => remove(inPanel.id)}
+          onChange={(update) => changeOne(inPanel.id, update)}
+          onSignedOut={onSignedOut}
+          onClose={close}
+        />
+      )}
+
+      <BottomBar view="applications">
+        <button
+          type="button"
+          aria-label="Add application"
+          onClick={openNew}
+          className="pointer-events-auto grid size-14 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-on-primary shadow-popover"
+        >
+          <Icon name="plus" className="size-5" />
+        </button>
+      </BottomBar>
+
+      <Notice
+        content={notice}
+        onMove={move}
+        onDismiss={() => {
+          following.current = notice?.id ?? null;
+          setNotice(null);
+        }}
+      />
+
+      {heldBack && (
+        <UnsavedDialog
+          onKeep={() => setHeldBack(null)}
+          onDiscard={() => {
+            setHeldBack(null);
+            heldBack.go();
+          }}
+        />
+      )}
+    </UnsavedContext>
+  );
+}
+
+function asInput({ company, roleTitle, status, dateApplied, notes }: JobApplication): ApplicationInput {
+  return { company, roleTitle, status, dateApplied, notes };
+}
+
+function ListProblem({ list, onRetry }: { list: Exclude<ListState, { kind: "loaded" }>; onRetry: () => void }) {
+  if (list.kind === "loading") {
+    return (
+      <p role="status" className="sr-only">
+        Loading applications...
+      </p>
+    );
+  }
+  if (list.kind === "hostBusy") {
+    return (
+      <p role="alert" className="max-w-[60ch]">
+        Could not load your applications. The free host is limiting requests right now. Please wait a few minutes, then
+        reload this page.
+      </p>
+    );
+  }
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <p>Could not load your applications. {list.message}</p>
+      <button type="button" onClick={onRetry} className={`${outlineButton} ${regularButton}`}>
+        Retry
+      </button>
+    </div>
+  );
+}
+
+// What someone sees who has not added anything yet.
+function FirstApplication({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div className={`${appColumn} pt-0.5 pb-28 wide:pt-3.5 low:wide:pt-1.5`}>
+      <div className="flex">
+        <PageTitle />
+      </div>
+      <section
+        aria-labelledby="first-application"
+        className="mt-2.5 rounded-[14px] bg-brand px-5.5 pt-7.5 pb-8 text-on-brand wide:mt-5.5 wide:px-10 wide:pt-11 wide:pb-11.5"
+      >
+        <h2
+          id="first-application"
+          className="text-[27px] leading-8 font-semibold tracking-[-0.03em] text-balance wide:text-[32px] wide:leading-[38px]"
+        >
+          Add your first application
+        </h2>
+        <p className="mt-2.5 max-w-[46ch] text-[17px] leading-[26px] text-pretty text-on-brand-muted">
+          Start with one you have already sent. A company and a role are enough. Interviews, notes and documents can
+          follow later.
         </p>
-      )}
-
-      {list.kind === "hostBusy" && (
-        <div role="alert">
-          <p>
-            Could not load your applications. The free host is limiting requests right now. Please wait a
-            few minutes, then reload this page.
-          </p>
-        </div>
-      )}
-
-      {list.kind === "error" && (
-        <div role="alert" className="space-y-3">
-          <p>Could not load your applications. {list.message}</p>
-          <button type="button" onClick={retry} className={buttonClass}>
-            Retry
-          </button>
-        </div>
-      )}
-
-      {mode.kind === "adding" && (
-        <ApplicationForm title="Add application" onSave={add} onCancel={() => setMode({ kind: "browsing" })} />
-      )}
-
-      {list.kind === "loaded" && list.items.length === 0 && (
-        <p className="text-zinc-600 dark:text-zinc-400">No applications yet.</p>
-      )}
-
-      {list.kind === "loaded" && list.items.length > 0 && (
-        <ul className="space-y-3">
-          {list.items.map((app) => (
-            <li key={app.id}>
-              {mode.kind === "editing" && mode.id === app.id ? (
-                <ApplicationForm
-                  title="Edit application"
-                  initial={app}
-                  onSave={save(app.id)}
-                  onCancel={() => setMode({ kind: "browsing" })}
-                />
-              ) : (
-                <div className="space-y-2 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="text-lg font-semibold">{app.company}</p>
-                      <p className="text-zinc-700 dark:text-zinc-300">{app.roleTitle}</p>
-                    </div>
-                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusClasses[app.status]}`}>
-                      {app.status}
-                    </span>
-                  </div>
-                  <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                    {app.status === "Wishlist" ? "Not applied yet" : `Applied ${formatDay(app.dateApplied)}`} ·{" "}
-                    {plural(app.interviewStages.length, "interview stage")} · {plural(app.documents.length, "document")}
-                  </p>
-                  {app.notes && <p className="text-sm break-words whitespace-pre-wrap">{app.notes}</p>}
-
-                  {mode.kind === "browsing" && (
-                    <div className="flex flex-wrap gap-3">
-                      <button
-                        type="button"
-                        aria-label={`Edit ${app.company}, ${app.roleTitle}`}
-                        onClick={() => setMode({ kind: "editing", id: app.id })}
-                        className={buttonClass}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${app.company}, ${app.roleTitle}`}
-                        onClick={() => setMode({ kind: "deleting", id: app.id, busy: false, error: null })}
-                        className={buttonClass}
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        aria-expanded={openId === app.id}
-                        aria-label={`${openId === app.id ? "Hide stages" : "Stages"} and documents for ${app.company}, ${app.roleTitle}`}
-                        onClick={() => setOpenId(openId === app.id ? null : app.id)}
-                        className={buttonClass}
-                      >
-                        {openId === app.id ? "Hide stages and documents" : "Stages and documents"}
-                      </button>
-                    </div>
-                  )}
-
-                  {mode.kind === "deleting" && mode.id === app.id && (
-                    <div className="space-y-2">
-                      <p className="text-sm">
-                        Delete this application? Its interview stages and documents are deleted too.
-                      </p>
-                      <div className="flex gap-3">
-                        <button type="button" disabled={mode.busy} onClick={() => remove(app.id)} className={buttonClass}>
-                          {mode.busy ? "Deleting..." : "Yes, delete"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={mode.busy}
-                          onClick={() => setMode({ kind: "browsing" })}
-                          className={buttonClass}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                      {mode.error && (
-                        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-                          {mode.error}
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {openId === app.id && (
-                    <ApplicationDetails
-                      app={app}
-                      task={mode.kind === "detail" && mode.id === app.id ? mode.task : null}
-                      canStart={mode.kind === "browsing"}
-                      setTask={(task) => setMode(task ? { kind: "detail", id: app.id, task } : { kind: "browsing" })}
-                      onChange={(update) => changeOne(app.id, update)}
-                      onSignedOut={onSignedOut}
-                    />
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+        <button
+          type="button"
+          onClick={onAdd}
+          className={`${largeButton} mt-6 inline-flex cursor-pointer items-center gap-2 bg-on-brand font-medium text-brand-ink hover:opacity-90 focus-visible:outline-on-brand`}
+        >
+          <Icon name="plus" />
+          Add application
+        </button>
+      </section>
+    </div>
   );
 }

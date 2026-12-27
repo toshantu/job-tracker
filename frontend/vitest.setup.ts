@@ -12,6 +12,7 @@ HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new Event("close"));
 };
 window.scrollTo = () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
 
 // A console.error means something is wrong in the code under test (an act() warning, a bad prop,
 // a missing key). It fails the test instead of scrolling past.
