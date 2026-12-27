@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-/* The app's colours: light here, dark below. Change one and it changes everywhere it is used. The landing
-   page uses nothing else; the signed-in pages still have Tailwind's zinc greys until each is redesigned.
+/* The app's colours: light here, dark below. Change one and it changes everywhere it is used. Only the CV
+   check still has Tailwind's zinc greys, until it is redesigned too.
    The browser-tab icon, app/icon.svg, is a separate file with its own copy of --logo. */
 :root {
   --background: #ffffff;
@@ -99,6 +99,16 @@
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
+
+/* Class prefixes for the applications page. "narrow" and "wide" go by the room the page has, not by the
+   window: open details take up a part of it, and the page then lays itself out as on a smaller screen.
+   They work inside an element with the class "@container". "low" is a screen with little height, such as a
+   laptop's. */
+@custom-variant narrow (@container (width < 640px));
+@custom-variant wide (@container (width >= 640px));
+@custom-variant roomy (@container (width >= 925px));
+@custom-variant full (@container (width >= 1100px));
+@custom-variant low (@media (max-height: 740px));
 
 /* In the base layer, so a Tailwind class can still override it. */
 @layer base {

@@ -19,6 +19,7 @@ const retryButton = () => screen.queryByRole("button", { name: /retry/i });
 const landingHeading = () => screen.queryByRole("heading", { name: "Know where every job application stands" });
 const googleLink = () => screen.queryByRole("link", { name: "Continue with Google" });
 const openDialog = () => userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+const firstApplication = () => screen.findByRole("heading", { name: "Add your first application" });
 
 function sleep(ms: number) {
   return new Promise((done) => setTimeout(done, ms));
@@ -77,7 +78,7 @@ describe("Home: after a failed sign-in", () => {
     fakeFetch({ "GET /api/auth/me": () => json(200, ME), "GET /api/job-applications": () => json(200, []) });
     render(<Home />);
 
-    expect(await screen.findByText("No applications yet.")).toBeTruthy();
+    expect(await firstApplication()).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(window.location.search).toBe("");
   });
@@ -108,9 +109,9 @@ describe("Home: before the server has answered", () => {
     const visitor = page.querySelector('[data-first-paint="visitor"]');
     const returning = page.querySelector('[data-first-paint="returning"]');
     expect(visitor?.textContent).toContain("Know where every job application stands");
-    expect(returning?.textContent).toBe("Connecting to the server...");
+    expect(returning?.querySelector('[role="status"]')?.textContent).toBe("Connecting to the server...");
     // Whatever ignores the stylesheet reads both, and should meet the landing page first.
-    expect(page.textContent).toMatch(/^Job Tracker/);
+    expect(page.firstElementChild).toBe(visitor);
   });
 
   it("holds a sign-in that is started too early, and carries on when the server is ready", async () => {
@@ -140,7 +141,7 @@ describe("Home: before the server has answered", () => {
 
     answer.resolve(json(200, ME));
 
-    expect(await screen.findByText("No applications yet.")).toBeTruthy();
+    expect(await firstApplication()).toBeTruthy();
     expect(goTo).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -301,6 +302,6 @@ describe("Home: failures that are worth retrying keep their Retry button", () =>
     routes["GET /api/job-applications"] = () => json(200, []);
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(await screen.findByText("No applications yet.")).toBeTruthy();
+    expect(await firstApplication()).toBeTruthy();
   });
 });

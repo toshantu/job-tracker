@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { fetchCurrentUser, isHostBusy, logout, type CurrentUser } from "@/lib/api";
+import { fetchCurrentUser, isHostBusy, type CurrentUser } from "@/lib/api";
 import { hasSessionHint, setSessionHint } from "@/lib/session-hint";
-import { buttonClass } from "@/lib/ui";
+import { outlineButton, regularButton } from "@/lib/ui";
+import { AccountMenu, AppFrame, BottomBar, useView } from "./app-frame";
 import { ApplicationsSection } from "./applications-section";
+import { WaitingPage } from "./applications/waiting-page";
 import { ConnectingNotice } from "./connecting-notice";
 import { KeywordGapAnalyzer } from "./keyword-gap-analyzer";
 import { LandingPage } from "./landing/landing-page";
@@ -37,8 +39,6 @@ const neverChangesAlone = () => () => {};
 function useSessionHint(): boolean | null {
   return useSyncExternalStore<boolean | null>(neverChangesAlone, hasSessionHint, () => null);
 }
-
-const appPage = "mx-auto w-full max-w-3xl flex-1 px-6 py-12";
 
 export default function Home() {
   const [auth, setAuth] = useState<AuthState>({ kind: "loading" });
@@ -79,11 +79,7 @@ export default function Home() {
   }
 
   if (auth.kind === "signedIn") {
-    return (
-      <main className={appPage}>
-        <SignedInView key={auth.user.userId} user={auth.user} onSignedOut={handleSignedOut} />
-      </main>
-    );
+    return <SignedInView key={auth.user.userId} user={auth.user} onSignedOut={handleSignedOut} />;
   }
 
   // Until the server says who this is, the hint decides. A visitor can read the landing page meanwhile,
@@ -105,23 +101,27 @@ export default function Home() {
       )}
 
       {!answered && returning !== false && (
-        <main className={appPage} data-first-paint={returning === null ? "returning" : undefined}>
-          <ServerStatus server={auth} onRetry={retry} />
-        </main>
+        <div data-first-paint={returning === null ? "returning" : undefined}>
+          <AppFrame view="applications">
+            <main>
+              <WaitingPage loading={auth.kind === "loading"} message={<ServerStatus server={auth} onRetry={retry} />} />
+            </main>
+          </AppFrame>
+        </div>
       )}
     </>
   );
 }
 
-// What someone who was signed in last time sees until the server answers, or when it does not.
+// What someone who was signed in last time is told until the server answers, or when it does not.
 function ServerStatus({ server, onRetry }: { server: ServerCheck; onRetry: () => void }) {
   return (
     <>
       {server.kind === "loading" && <ConnectingNotice />}
 
       {server.kind === "hostBusy" && (
-        <div role="alert" className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight">The server is busy right now</h1>
+        <div role="alert" className="max-w-[60ch] space-y-1.5">
+          <h2 className="text-lg font-semibold">The server is busy right now</h2>
           <p>
             This app runs on free hosting, and the host is limiting requests right now. This is a hosting limit, not a
             problem with your account. Please wait a few minutes, then reload this page.
@@ -130,9 +130,9 @@ function ServerStatus({ server, onRetry }: { server: ServerCheck; onRetry: () =>
       )}
 
       {server.kind === "error" && (
-        <div role="alert" className="space-y-4">
+        <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <p>Could not check whether you are signed in. {server.message}</p>
-          <button type="button" onClick={onRetry} className={buttonClass}>
+          <button type="button" onClick={onRetry} className={`${outlineButton} ${regularButton}`}>
             Retry
           </button>
         </div>
@@ -141,50 +141,24 @@ function ServerStatus({ server, onRetry }: { server: ServerCheck; onRetry: () =>
   );
 }
 
-// Holds all signed-in data; unmounting it on sign-out discards that data.
+// Holds all signed-in data; unmounting it on sign-out discards that data. Both parts stay loaded while the
+// other one is shown, so nothing typed into either of them is lost by looking something up.
 function SignedInView({ user, onSignedOut }: { user: CurrentUser; onSignedOut: () => void }) {
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutFailed, setSignOutFailed] = useState(false);
-
-  async function signOut() {
-    setSigningOut(true);
-    setSignOutFailed(false);
-    if (await logout()) {
-      onSignedOut();
-    } else {
-      setSigningOut(false);
-      setSignOutFailed(true);
-    }
-  }
-
-  const name = user.displayName || user.email || `userId ${user.userId}`;
+  const view = useView();
 
   return (
-    <div className="space-y-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <span className="text-zinc-600 dark:text-zinc-400">Signed in as</span>
-          <span className="font-medium">{name}</span>
-          {user.isAdmin && (
-            <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-800 dark:bg-purple-950 dark:text-purple-200">
-              Admin
-            </span>
-          )}
+    <AppFrame view={view} account={<AccountMenu user={user} onSignedOut={onSignedOut} />}>
+      <main>
+        <div id="applications" hidden={view !== "applications"}>
+          <ApplicationsSection onSignedOut={onSignedOut} />
         </div>
-        <button type="button" onClick={signOut} disabled={signingOut} className={buttonClass}>
-          {signingOut ? "Signing out..." : "Sign out"}
-        </button>
-      </header>
-
-      {signOutFailed && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-          Sign-out failed. You are still signed in. Please try again.
-        </p>
-      )}
-
-      <ApplicationsSection onSignedOut={onSignedOut} />
-
-      <KeywordGapAnalyzer onSignedOut={onSignedOut} />
-    </div>
+        <div id="cv-check" hidden={view !== "cv-check"}>
+          <div className="mx-auto max-w-3xl px-4 pt-6 pb-32 sm:px-6 sm:pt-8 sm:pb-16">
+            <KeywordGapAnalyzer onSignedOut={onSignedOut} />
+          </div>
+          <BottomBar view="cv-check" />
+        </div>
+      </main>
+    </AppFrame>
   );
 }

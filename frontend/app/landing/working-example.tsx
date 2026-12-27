@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import type { ApplicationStatus } from "@/lib/api";
-import { StageMark, type StageKind } from "../stage-mark";
+import type { StageKind } from "../stage-mark";
+import { StageTrack, TimelineItem } from "../stages";
 import { StatusSelect } from "../status-select";
 import { EXAMPLE_JOBS, type ExampleJob, type ExampleStage } from "./example-jobs";
 
@@ -55,7 +56,13 @@ export function WorkingExample() {
                 />
               </td>
               <td className="hidden px-3 md:table-cell">
-                <StageTrack stages={job.stages} />
+                <StageTrack
+                  stages={job.stages.map((stage) => ({
+                    key: stage.name,
+                    kind: stageKind(stage),
+                    words: `${stage.name}, ${stage.outcome.toLowerCase()}`,
+                  }))}
+                />
               </td>
             </tr>
           ))}
@@ -94,48 +101,6 @@ function JobDetails({ job }: { job: ExampleJob }) {
         ))}
       </ol>
     </div>
-  );
-}
-
-interface TimelineItemProps {
-  kind: StageKind;
-  title: string;
-  result?: string;
-  when?: string;
-  notes?: string;
-}
-
-function TimelineItem({ kind, title, result, when, notes }: TimelineItemProps) {
-  return (
-    <li className="group relative flex gap-3.5 pb-[18px] last:pb-0">
-      {/* The line down to the next mark. */}
-      <span aria-hidden="true" className="absolute top-2.5 -bottom-2.5 left-[5.5px] w-px bg-edge group-last:hidden" />
-      <StageMark kind={kind} className="mt-[5px] size-3" />
-      <div className="min-w-0 flex-1">
-        <div className="flex justify-between gap-3">
-          <span className="font-medium">{title}</span>
-          {result && <span className="text-muted">{result}</span>}
-        </div>
-        {when && <p className="text-sm text-muted">{when}</p>}
-        {notes && <p className="mt-[3px] text-sm text-pretty">{notes}</p>}
-      </div>
-    </li>
-  );
-}
-
-// The interviews of one application in a row: the same marks as in the details, without the words.
-function StageTrack({ stages }: { stages: ExampleStage[] }) {
-  if (stages.length === 0) return <span className="sr-only">No interviews yet</span>;
-
-  const inWords = stages.map((stage) => `${stage.name}, ${stage.outcome.toLowerCase()}`).join("; ");
-
-  return (
-    <span role="img" aria-label={inWords} className="relative flex w-fit gap-1.5">
-      <span aria-hidden="true" className="absolute inset-x-1 top-1/2 h-px bg-edge" />
-      {stages.map((stage) => (
-        <StageMark key={stage.name} kind={stageKind(stage)} />
-      ))}
-    </span>
   );
 }
 
