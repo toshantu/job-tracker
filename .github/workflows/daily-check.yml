@@ -37,8 +37,8 @@ jobs:
             echo "::notice::Backend is up (HTTP 200)"
             exit 0
           elif [ "$http_code" = "429" ] && echo "$render_routing" | grep -qi "hibernate-rate-limited"; then
-            echo "::error::429 hibernate-rate-limited — known Render quirk, not retried. Log this occurrence."
-            exit 1
+            echo "::warning::429 hibernate-rate-limited — known Render quirk, not retried. Log this occurrence."
+            exit 0
           else
             echo "::error::Backend did not answer as expected (HTTP $http_code)"
             exit 1
