@@ -1,0 +1,48 @@
+// Invented texts for the "Try with sample text" button. They describe fictional companies and a
+// made-up person so a visitor can try the analyzer without pasting a real CV. Never put real data here.
+
+export const SAMPLE_JOB_DESCRIPTION = [
+  "Full-Stack Software Engineer (.NET and React)",
+  "Harborlight Software (a fictional company)",
+  "",
+  "About the role",
+  "You will build and run web features for a scheduling product, working across an ASP.NET Core API and a React front end.",
+  "",
+  "Required",
+  "- 3+ years of C# and ASP.NET Core",
+  "- React and TypeScript",
+  "- SQL, ideally PostgreSQL",
+  "- Automated testing with xUnit or similar",
+  "- Git and pull-request workflows",
+  "- GraphQL API design",
+  "",
+  "Preferred",
+  "- Docker and container-based deployment",
+  "- CI/CD pipelines such as GitHub Actions",
+  "- OAuth 2.0 and OpenID Connect",
+  "- Cloud hosting on Azure or AWS",
+].join("\n");
+
+export const SAMPLE_CV_TEXT = [
+  "Sample Candidate, Software Engineer",
+  "",
+  "Summary",
+  "Backend-leaning full-stack engineer with four years of experience building internal business web applications.",
+  "",
+  "Experience",
+  "Software Engineer, Fabrikam Systems (fictional), 2022 to present",
+  "- Built REST APIs in C# and ASP.NET Core serving a customer billing portal.",
+  "- Wrote SQL queries and migrations for PostgreSQL and tuned slow reports.",
+  "- Added xUnit tests and reviewed pull requests in a Git-based workflow.",
+  "- Built several screens in React with TypeScript.",
+  "",
+  "Junior Developer, Contoso Works (fictional), 2020 to 2022",
+  "- Maintained a .NET web application and fixed production bugs.",
+  "- Wrote reporting scripts in Python.",
+  "",
+  "Education",
+  "BSc Computer Science",
+  "",
+  "Skills",
+  "C#, ASP.NET Core, SQL, PostgreSQL, React, TypeScript, xUnit, Git",
+].join("\n");

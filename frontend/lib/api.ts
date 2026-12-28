@@ -49,7 +49,7 @@ export interface JobApplication {
 export type ApiResult<T> =
   | { kind: "ok"; data: T }
   | { kind: "unauthorized" }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; status?: number };
 
 // Never rejects: callers check signal.aborted after awaiting instead of catching.
 async function getJson<T>(path: string, signal: AbortSignal): Promise<ApiResult<T>> {
@@ -64,7 +64,7 @@ async function getJson<T>(path: string, signal: AbortSignal): Promise<ApiResult<
     return { kind: "unauthorized" };
   }
   if (!response.ok) {
-    return { kind: "error", message: `The server responded with HTTP ${response.status}.` };
+    return { kind: "error", message: `The server responded with HTTP ${response.status}.`, status: response.status };
   }
 
   try {
@@ -72,6 +72,12 @@ async function getJson<T>(path: string, signal: AbortSignal): Promise<ApiResult<
   } catch {
     return { kind: "error", message: "The server sent an unexpected response." };
   }
+}
+// The backend's only 429 is the /ai/keyword-gap limiter, and the analyzer reads that one itself. A 429
+// on any route read through getJson therefore comes from the hosting layer (Render's wake-up limiter).
+// If the backend ever rate-limits another route, revisit this.
+export function isHostBusy(status: number | undefined): boolean {
+  return status === 429;
 }
 
 export function fetchCurrentUser(signal: AbortSignal): Promise<ApiResult<CurrentUser>> {

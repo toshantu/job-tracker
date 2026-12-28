@@ -1,8 +1,8 @@
 using JobTracker.Api.Ai;
 using JobTracker.Api.Auth;
 using JobTracker.Api.Data;
+using JobTracker.Api.Dtos;
 using JobTracker.Api.Endpoints;
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -18,6 +18,10 @@ if (!string.IsNullOrEmpty(port))
     builder.WebHost.UseUrls($"http://*:{port}");
 }
 
+// Kestrel accepts about 30 MB per request unless told otherwise. The largest real request here is a
+// 5000-character note. The keyword analyzer sets its own limit before it reads a body.
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = 64 * 1024);
+
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
@@ -25,7 +29,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddValidation();
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    options.SerializerOptions.Converters.Add(new NameOnlyEnumConverter());
 });
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
@@ -116,12 +120,22 @@ builder.Services.AddAuthorization();
 builder.Services.AddTransient<IClaimsTransformation, AdminClaimsTransformation>();
 
 var app = builder.Build();
+app.Logger.LogInformation(".NET runtime {Version}", Environment.Version);
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
+
+// Every reply is either about one signed-in person or a health check: nothing should cache it, and a
+// browser should not guess its content type.
+app.Use((context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    return next(context);
+});
 
 app.UseHttpsRedirection();
 app.UseAuthentication();
@@ -133,11 +147,6 @@ app.MapInterviewStageEndpoints();
 app.MapAuthEndpoints();
 app.MapAdminEndpoints();
 app.MapKeywordGapEndpoints();
-
-app.MapGet("/health/db", async (AppDbContext db) =>
-{
-    var canConnect = await db.Database.CanConnectAsync();
-    return canConnect ? Results.Ok(new { status = "connected" }) : Results.Problem("Cannot reach the database");
-});
+app.MapHealthEndpoints();
 
 app.Run();
