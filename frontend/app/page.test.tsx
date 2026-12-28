@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import Home from "./page";
 import {
   CV_TEXT,
@@ -24,30 +24,65 @@ function signedInRoutes(overrides: Record<string, FakeRoute> = {}): Record<strin
   };
 }
 
-const analyzerHeading = () => screen.findByRole("heading", { name: "Check a job description against your CV" });
+const ANALYZER = "Check a job description against your CV";
+const analyzerHeading = () => screen.findByRole("heading", { name: ANALYZER });
+const goToCvCheck = async () => {
+  await userEvent.click((await screen.findAllByRole("link", { name: "CV check" }))[0]);
+  return analyzerHeading();
+};
+const landingHeading = () => screen.findByRole("heading", { name: "Know where every job application stands" });
+
+// The part of the app that is shown is in the address, and each test starts from the plain one.
+afterEach(() => {
+  window.location.hash = "";
+});
 
 describe("Home: where the analyzer appears", () => {
   it("is not offered to someone who is signed out", async () => {
     const { requests } = fakeFetch({ "GET /api/auth/me": () => new Response(null, { status: 401 }) });
     render(<Home />);
 
-    expect(await screen.findByRole("link", { name: "Sign in with Google" })).toBeTruthy();
+    expect(await landingHeading()).toBeTruthy();
 
     expect(screen.queryByRole("heading", { name: "Check a job description against your CV" })).toBeNull();
     expect(screen.queryByLabelText("CV")).toBeNull();
     expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual(["GET /api/auth/me"]);
   });
 
-  it("sits below the applications when someone is signed in, so the page still opens with them", async () => {
+  it("has a place of its own when someone is signed in, and the app opens with the applications", async () => {
     fakeFetch(signedInRoutes());
     render(<Home />);
 
-    const applications = await screen.findByRole("heading", { name: "Your applications" });
-    const analyzer = await analyzerHeading();
-
-    expect(applications.compareDocumentPosition(analyzer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Add your first application" })).toBeTruthy();
     expect(screen.getByText("Jane Example")).toBeTruthy();
-    expect(await screen.findByText("No applications yet.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: ANALYZER })).toBeNull();
+
+    expect(await goToCvCheck()).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Your applications" })).toBeNull();
+  });
+
+  it("opens from its own address, so a reload or a bookmark comes back to it", async () => {
+    window.location.hash = "#cv-check";
+    fakeFetch(signedInRoutes());
+    render(<Home />);
+
+    expect(await analyzerHeading()).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Your applications" })).toBeNull();
+  });
+
+  it("keeps what was typed while someone looks at their applications", async () => {
+    fakeFetch(signedInRoutes());
+    const user = userEvent.setup();
+    render(<Home />);
+    await goToCvCheck();
+    await user.click(screen.getByLabelText("CV"));
+    await user.paste(CV_TEXT);
+
+    await user.click(screen.getAllByRole("link", { name: "Applications" })[0]);
+    expect(await screen.findByRole("heading", { name: "Your applications" })).toBeTruthy();
+    await goToCvCheck();
+
+    expect(screen.getByLabelText<HTMLTextAreaElement>("CV").value).toBe(CV_TEXT);
   });
 
   it("still works when the applications fail to load", async () => {
@@ -58,7 +93,7 @@ describe("Home: where the analyzer appears", () => {
     render(<Home />);
 
     expect((await screen.findByRole("alert")).textContent).toContain("Could not load your applications.");
-    await analyzerHeading();
+    await goToCvCheck();
     await user.click(screen.getByLabelText("Job description"));
     await user.paste(JOB_DESCRIPTION);
     await user.click(screen.getByLabelText("CV"));
@@ -71,11 +106,11 @@ describe("Home: where the analyzer appears", () => {
 });
 
 describe("Home: the end of a session", () => {
-  it("returns to the sign-in view when the session ends during an analysis", async () => {
+  it("returns to the landing page when the session ends during an analysis", async () => {
     fakeFetch(signedInRoutes({ "POST /api/ai/keyword-gap": () => new Response(null, { status: 401 }) }));
     const user = userEvent.setup();
     render(<Home />);
-    await analyzerHeading();
+    await goToCvCheck();
     await user.click(screen.getByLabelText("Job description"));
     await user.paste(JOB_DESCRIPTION);
     await user.click(screen.getByLabelText("CV"));
@@ -83,7 +118,7 @@ describe("Home: the end of a session", () => {
 
     await user.click(screen.getByRole("button", { name: "Analyze" }));
 
-    expect(await screen.findByRole("link", { name: "Sign in with GitHub" })).toBeTruthy();
+    expect(await landingHeading()).toBeTruthy();
     expect(screen.queryByLabelText("CV")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -92,14 +127,14 @@ describe("Home: the end of a session", () => {
     fakeFetch(signedInRoutes());
     const user = userEvent.setup();
     render(<Home />);
-    await analyzerHeading();
+    await goToCvCheck();
     await user.click(screen.getByLabelText("CV"));
     await user.paste(CV_TEXT);
     expect(screen.getByLabelText<HTMLTextAreaElement>("CV").value).toBe(CV_TEXT);
 
     await user.click(screen.getByRole("button", { name: "Sign out" }));
 
-    expect(await screen.findByRole("link", { name: "Sign in with Google" })).toBeTruthy();
+    expect(await landingHeading()).toBeTruthy();
     expect(screen.queryByLabelText("CV")).toBeNull();
     expect(document.body.textContent).not.toContain(CV_TEXT);
   });

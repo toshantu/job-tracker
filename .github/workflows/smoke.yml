@@ -1,0 +1,75 @@
+name: Smoke test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        run: |
+          if git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -q '^backend/'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  frontend:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      statuses: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Wait for Vercel's status on this commit
+        run: |
+          for i in $(seq 1 30); do
+            state=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/status" \
+              --jq '.statuses[] | select(.context=="Vercel") | .state')
+            case "$state" in
+              success)
+                echo "Vercel deployment succeeded"
+                exit 0 ;;
+              failure|error)
+                echo "::error::Vercel deployment did not succeed ($state)"
+                exit 1 ;;
+            esac
+            echo "Vercel status: ${state:-not posted yet} (attempt $i/30), waiting 10s..."
+            sleep 10
+          done
+          echo "::error::Timed out waiting for Vercel's status"
+          exit 1
+      - name: Hit the live frontend
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+        run: curl -fsS --max-time 15 "$FRONTEND_URL/" > /dev/null
+
+  backend:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Render posts no status to GitHub, so there is nothing to wait on. The delay only gives its deploy
+      # a head start: a pass does not prove that the new version is the one that answered.
+      - name: Give Render's deploy a head start
+        run: sleep 30
+      # One request with a long timeout and no retries. A sleeping service takes about a minute to wake.
+      - name: Hit the live backend
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+        run: curl -fsS --max-time 90 "$BACKEND_URL/health/live" > /dev/null
