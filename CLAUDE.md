@@ -1,6 +1,6 @@
 # Job Application Tracker: standing rules for Claude Code
 
-Monorepo: `backend/` (ASP.NET Core, .NET 10), `frontend/` (Next.js 16, TypeScript), `tests/JobTracker.Api.Tests/` (xUnit). Vercel deploys `frontend/` and Render deploys `backend/`, both from `main`. One Neon Postgres database serves local runs and production. For frontend work, `frontend/CLAUDE.md` imports `frontend/AGENTS.md`, which says to read the bundled Next.js docs before writing frontend code.
+Monorepo: `backend/` (ASP.NET Core, .NET 10), `frontend/` (Next.js 16, TypeScript), `tests/JobTracker.Api.Tests/` (xUnit). Vercel deploys `frontend/` and Render deploys `backend/`, both from `main`. Neon Postgres: local runs use the dev branch (set in User Secrets), Render uses production. Apply migrations to production only as a deliberate step. For frontend work, `frontend/CLAUDE.md` imports `frontend/AGENTS.md`, which says to read the bundled Next.js docs before writing frontend code.
 
 ## Your role
 - Verify and report: run builds, tests and live checks, and answer PASS or FAIL for every check in the prompt.
