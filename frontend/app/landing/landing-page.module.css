@@ -1,0 +1,154 @@
+/* What moves as the visitor scrolls, plus the line through "How it works". The rest of the page is styled
+   with Tailwind classes.
+
+   Everything here is written in its finished state first. The movement at the end of this file is added
+   only for browsers that can tie an animation to scrolling, and only for people who have not asked their
+   device for less motion. There is no JavaScript involved. */
+
+/* Room for the sticky header, so that a link to a section, or the keyboard moving back up the page, never
+   ends underneath it. */
+html:has(.page) {
+  scroll-padding-top: 5rem;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border-bottom: 1px solid var(--line);
+  /* Nearly solid, so that the links stay easy to read where the blur is missing or weak. */
+  background: color-mix(in srgb, var(--background) 92%, transparent);
+  -webkit-backdrop-filter: saturate(1.6) blur(14px);
+  backdrop-filter: saturate(1.6) blur(14px);
+}
+
+/* The header's own "Get started". It would only repeat the large one next to it, so it stays away until
+   that one has scrolled out of sight. */
+.late {
+  display: none;
+}
+
+/* The line that joins the three steps: down the side on a phone, across the page on wider screens. */
+.steps li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: -34px;
+  left: 13px;
+  width: 2px;
+  background: var(--edge);
+}
+
+@media (min-width: 48rem) {
+  .steps {
+    position: relative;
+  }
+
+  .steps li:not(:last-child)::before {
+    content: none;
+  }
+
+  .steps::before {
+    content: "";
+    position: absolute;
+    top: 13px;
+    left: 14px;
+    width: 100vw;
+    height: 2px;
+    background: var(--edge);
+    transform-origin: left;
+  }
+}
+
+.cells span span {
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The links in the header glide to their section instead of jumping. */
+  html:has(.page) {
+    scroll-behavior: smooth;
+  }
+
+  @supports (animation-timeline: view()) {
+    .header {
+      animation: gain-line linear both;
+      animation-timeline: scroll();
+      animation-range: 0 80px;
+    }
+
+    /* A timeline with a name lets the parts of a thing follow the position of the whole thing. */
+    .steps svg {
+      view-timeline: --mark block;
+    }
+
+    .steps circle {
+      animation: fill-in linear both;
+      animation-timeline: --mark;
+      animation-range: cover 18% cover 30%;
+    }
+
+    .steps li:nth-child(2) circle {
+      animation-range: cover 26% cover 38%;
+    }
+
+    .steps li:nth-child(3) circle {
+      animation-range: cover 34% cover 46%;
+    }
+
+    .cells {
+      view-timeline: --cells block;
+    }
+
+    .cells span span {
+      animation: draw linear both;
+      animation-timeline: --cells;
+      animation-range: cover calc(12% + var(--position) * 4.5%) cover calc(18% + var(--position) * 4.5%);
+    }
+
+    @media (min-width: 48rem) {
+      .late {
+        display: inline-flex;
+        width: 114px;
+        animation: arrive linear both;
+        animation-timeline: scroll();
+        animation-range: 230px 300px;
+      }
+
+      .steps::before {
+        animation: draw linear both;
+        animation-timeline: view();
+        animation-range: entry 60% cover 46%;
+      }
+    }
+  }
+}
+
+@keyframes gain-line {
+  from {
+    border-color: transparent;
+  }
+}
+
+@keyframes fill-in {
+  from {
+    fill: var(--background);
+    stroke: var(--edge);
+  }
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* The negative margin gives back the button's width and the gap beside it, so "Sign in" starts at the
+   edge of the page and moves over as this one arrives. */
+@keyframes arrive {
+  from {
+    margin-left: calc(-114px - 1.75rem);
+    visibility: hidden;
+    opacity: 0;
+  }
+}

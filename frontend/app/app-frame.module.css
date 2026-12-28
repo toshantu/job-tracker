@@ -1,0 +1,75 @@
+/* What Tailwind classes cannot say about the frame around the app's pages. */
+
+/* The details of an application lie at the right edge of the window. This is what makes room for them, so
+   nothing on the page is ever hidden behind them. They stay open, but out of sight, while someone looks at the
+   other part of the app. */
+.frame {
+  --details: min(432px, 50vw);
+}
+
+@media (min-width: 640px) {
+  .frame:has(:not([hidden]) > [data-details]) {
+    padding-right: var(--details);
+  }
+}
+
+/* On a phone they fill the screen, and what is behind them cannot be reached. */
+@media (max-width: 639px) {
+  .frame:has(:not([hidden]) > [data-details]) :is(header, .bottomBar) {
+    visibility: hidden;
+  }
+}
+
+/* The menu opens under the name that opens it. Browsers without anchors put it in the corner. */
+.account {
+  anchor-name: --account;
+}
+
+.menu {
+  position: absolute;
+  inset: 58px 16px auto auto;
+}
+
+@supports (anchor-name: --account) {
+  .menu {
+    top: calc(anchor(--account bottom) + 2px);
+    right: anchor(--account right);
+  }
+}
+
+.bottomBar {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+
+.word {
+  max-width: 100px;
+  margin-left: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@media (max-width: 349px) {
+  .word {
+    max-width: 0;
+    margin-left: 0;
+  }
+}
+
+/* As the page scrolls, the words fold away and the icons stay, which leaves more room for the list. */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .word {
+      animation: fold linear both;
+      animation-timeline: scroll();
+      animation-range: 90px 240px;
+    }
+  }
+}
+
+@keyframes fold {
+  to {
+    max-width: 0;
+    margin-left: 0;
+    opacity: 0;
+  }
+}

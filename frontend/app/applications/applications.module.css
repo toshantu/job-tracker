@@ -1,0 +1,1063 @@
+/* What Tailwind classes cannot say about the applications page: the parts that stay in view, the lit stretch
+   of the map, and everything that moves as the page scrolls.
+
+   Each rule is written in its finished state first. The movement comes at the end, only for browsers that can
+   tie an animation to scrolling. There is no JavaScript involved in it. */
+
+@property --lit-from {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+
+@property --lit-to {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
+@property --counted {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+/* ---- The page ------------------------------------------------------------------------------------- */
+
+/* A timeline is known only inside the element it belongs to. Naming both of them here makes the opening's
+   and the list's known to the bar as well. */
+.page {
+  timeline-scope: --opening, --list;
+}
+
+/* The heights in the list come from lib/status-map.ts, which works out the curve of the map from them. */
+.page > * {
+  --bar: 56px;
+  --heading: var(--wide-heading);
+  --row: var(--wide-row);
+  --closed-row: var(--wide-closed-row);
+  --gap: var(--wide-gap);
+}
+
+@container (width < 640px) {
+  .page > * {
+    --bar: 48px;
+    --heading: var(--narrow-heading);
+    --row: var(--narrow-row);
+    --closed-row: var(--narrow-closed-row);
+    --gap: var(--narrow-gap);
+  }
+}
+
+/* Room for what stays at the top of the screen, and on a phone at the bottom, so that whatever the keyboard
+   moves to never ends up underneath. The timelines below would leave out the same room if they did not say
+   "0px" themselves, and everything would start to move too early. */
+html:has(.page) {
+  scroll-padding-block: 110px 24px;
+}
+
+/* On a phone the details fill the screen. The page behind keeps its place, but cannot be reached. */
+@media (max-width: 639px) {
+  html:has(.page) {
+    scroll-padding-bottom: 96px;
+  }
+
+  .page:has(+ [data-details]) {
+    visibility: hidden;
+  }
+}
+
+/* The links in the map glide to their status instead of jumping. */
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.page) {
+    scroll-behavior: smooth;
+  }
+}
+
+/* ---- The opening ---------------------------------------------------------------------------------- */
+
+.opening {
+  view-timeline: --opening block;
+  view-timeline-inset: 0px;
+}
+
+.search {
+  display: flex;
+  flex: 0 1 248px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+
+.search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* On a phone it is only its icon until someone taps it. */
+@container (width < 640px) {
+  .search {
+    flex: 0 0 44px;
+    height: 44px;
+    padding: 0 13px;
+    border-color: transparent;
+    color: var(--foreground);
+    transition: flex-basis 0.2s ease-out;
+  }
+
+  .search:focus-within,
+  .search:has(input:not(:placeholder-shown)) {
+    flex-basis: 100%;
+    border-color: var(--edge);
+  }
+}
+
+.next {
+  --tuck: 72px;
+  display: block;
+  width: 100%;
+  padding: 18px 20px 20px;
+  border-radius: 14px;
+  background: var(--brand);
+  color: var(--on-brand);
+  text-align: left;
+  cursor: pointer;
+  transform-origin: 50% 100%;
+}
+
+.next:focus-visible {
+  outline-offset: 3px;
+}
+
+/* The interviews of that application as a line of marks: done, booked and still to come. */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(var(--steps), minmax(0, 1fr)) 14px;
+  margin-top: 16px;
+}
+
+.steps > span {
+  position: relative;
+  height: 14px;
+  color: transparent;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.steps > span::before {
+  content: "";
+  position: absolute;
+  inset: 6px 0 auto;
+  height: 2px;
+  background: color-mix(in srgb, var(--on-brand) 38%, transparent);
+}
+
+.steps > span[data-reached]::before {
+  background: var(--on-brand);
+}
+
+.steps > span:last-child::before {
+  content: none;
+}
+
+.steps > span::after {
+  --ring: var(--on-brand);
+  --fill: var(--brand);
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--ring);
+  border-radius: 50%;
+  background: var(--fill);
+}
+
+.steps > span[data-kind="Applied"]::after,
+.steps > span[data-kind="Passed"]::after {
+  --fill: var(--on-brand);
+}
+
+.steps > span[data-kind="Booked"]::after {
+  --fill: radial-gradient(circle, var(--on-brand) 0 2.6px, var(--brand) 3.3px);
+}
+
+.steps > span[data-kind="Pending"]::after {
+  --ring: color-mix(in srgb, var(--on-brand) 60%, var(--brand));
+}
+
+.steps > span[data-kind="Failed"]::after,
+.steps > span[data-kind="Cancelled"]::after {
+  --ring: color-mix(in srgb, var(--on-brand) 60%, var(--brand));
+  --fill: linear-gradient(var(--ring), var(--ring)) center / 6px 2px no-repeat, var(--brand);
+}
+
+.waiting > li > * {
+  align-content: center;
+  min-height: 46px;
+  padding: 6px 4px;
+  border-radius: 4px;
+}
+
+@container (width >= 640px) {
+  .waiting > li > * {
+    min-height: 0;
+    padding: 6px 0;
+  }
+}
+
+@container (width >= 1100px) {
+  .next {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: space-between;
+    gap: 18px 32px;
+    min-height: 162px;
+    padding: 22px 26px 20px;
+    transform-origin: 100% 100%;
+  }
+
+  .steps {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(var(--steps), minmax(0, 1fr)) minmax(14px, auto);
+    margin-top: 0;
+    font-size: 14px;
+    line-height: 19px;
+  }
+
+  .steps > span {
+    height: auto;
+    min-height: 14px;
+    padding: 21px 4px 0 0;
+    color: var(--on-brand-muted);
+    text-overflow: ellipsis;
+  }
+
+  .steps > span[data-kind="Booked"] {
+    color: var(--on-brand);
+    font-weight: 500;
+  }
+}
+
+@media (max-height: 740px) {
+  .next {
+    --tuck: 64px;
+  }
+
+  @container (width >= 1100px) {
+    .next {
+      gap: 12px 28px;
+      min-height: 136px;
+      padding: 16px 22px 15px;
+    }
+  }
+
+  @container (width >= 640px) {
+    .waiting > li > * {
+      padding: 3px 0;
+    }
+  }
+
+  /* A phone whose browser takes up part of the screen: only the most pressing thing. */
+  @container (width < 640px) {
+    .waiting > li:nth-child(n + 2) {
+      display: none;
+    }
+  }
+}
+
+@container (width < 640px) {
+  .waiting > li:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+/* ---- The bar with the map ------------------------------------------------------------------------- */
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  height: var(--bar);
+  margin-top: 22px;
+  background: var(--background);
+}
+
+@media (max-height: 740px) {
+  .bar {
+    margin-top: 14px;
+  }
+}
+
+/* --room-left and --room-right are what the map gives up for the things that fold in beside it. */
+.fold {
+  --curve: var(--wide-curve);
+  --room-left: 42px;
+  --room-right: 98px;
+  position: relative;
+  height: 100%;
+}
+
+.fold[data-interview] {
+  --room-right: 374px;
+}
+
+.home,
+.extras {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: calc(var(--bar) - 6px);
+  visibility: hidden;
+}
+
+.home {
+  left: 0;
+}
+
+.extras {
+  right: 0;
+}
+
+.map {
+  position: relative;
+  height: 100%;
+}
+
+.parts {
+  display: grid;
+  grid-template-columns: var(--parts);
+  gap: 0 3px;
+  height: 100%;
+}
+
+.part {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding-bottom: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.part::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  border-radius: 1.5px;
+  background: color-mix(in srgb, var(--foreground) 15%, transparent);
+}
+
+a.part:hover .name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lit {
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+
+.lit .part {
+  color: var(--foreground);
+}
+
+.lit .part::before {
+  visibility: hidden;
+}
+
+.lit .part::after {
+  background: var(--foreground);
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 266px;
+  height: 36px;
+  padding: 0 14px 0 11px;
+  border-radius: 18px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--on-brand);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--on-brand) 0 1.8px, transparent 2.4px);
+}
+
+.chipName {
+  color: var(--on-brand-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.add {
+  height: 36px;
+  padding: 0 13px 0 11px;
+  border-radius: 8px;
+}
+
+/* With less room, the things beside the map get shorter one after another, and then the names on it go. The
+   marks and the numbers always stay. */
+@container (width < 1280px) {
+  .fold[data-interview] {
+    --room-right: 220px;
+  }
+
+  .chip {
+    position: relative;
+  }
+
+  .chipName {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+@container (width < 1100px) {
+  .fold {
+    --room-left: 0px;
+  }
+
+  .fold .home {
+    display: none;
+  }
+
+  .part {
+    gap: 6px;
+    font-size: 14px;
+  }
+}
+
+@container (width < 981px) {
+  .fold[data-interview] {
+    --room-right: 98px;
+  }
+
+  .chip {
+    display: none;
+  }
+}
+
+@container (width < 861px) {
+  .fold,
+  .fold[data-interview] {
+    --room-right: 48px;
+  }
+
+  .add {
+    width: 36px;
+    padding: 0;
+  }
+
+  .add span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .part {
+    gap: 5px;
+  }
+}
+
+@container (width < 640px) {
+  .fold {
+    --curve: var(--narrow-curve);
+  }
+}
+
+@container (width < 360px) {
+  .part {
+    gap: 4px;
+  }
+}
+
+/* On a phone, Add is at the bottom of the screen. */
+@media (max-width: 639px) {
+  .fold,
+  .fold[data-interview] {
+    --room-right: 0px;
+  }
+
+  .fold .extras {
+    display: none;
+  }
+}
+
+@container (width < 800px) {
+  .part {
+    font-size: 16px;
+  }
+
+  .part .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* ---- The list ------------------------------------------------------------------------------------- */
+
+.list {
+  min-height: 300px;
+  view-timeline: --list block;
+  view-timeline-inset: calc(var(--bar) + var(--heading)) 0px;
+}
+
+/* A click on the map brings the heading right under the bar. This takes back most of the scroll padding,
+   which leaves room for the heading as well. */
+.group {
+  scroll-margin-top: calc(var(--bar) - 110px);
+}
+
+.group + .group {
+  padding-top: var(--gap);
+  scroll-margin-top: calc(var(--bar) - 110px - var(--gap));
+}
+
+/* One solid band. The names of the columns lie on top of it, so nothing shows through between them. */
+.heading {
+  position: sticky;
+  top: var(--bar);
+  z-index: 4;
+  height: var(--heading);
+  padding-left: 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--background);
+  box-shadow: 0 -2px 0 var(--background);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+}
+
+.table {
+  width: 100%;
+  margin-top: calc(-1 * var(--heading));
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.table thead {
+  position: sticky;
+  top: var(--bar);
+  z-index: 5;
+}
+
+.table thead th {
+  height: var(--heading);
+}
+
+.row {
+  cursor: pointer;
+}
+
+.row > * {
+  height: var(--row);
+  border-bottom: 1px solid var(--line);
+}
+
+.row[data-closed] > * {
+  height: var(--closed-row);
+}
+
+/* The button in the first cell. */
+.opener {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row[data-fresh] > * {
+    animation: light-up 1.8s ease-out;
+  }
+}
+
+@container (width >= 640px) {
+  /* A finished application takes one line. */
+  .row[data-closed] .opener {
+    display: flex;
+    gap: 10px;
+  }
+
+  .row[data-closed] .opener > span:first-child {
+    flex: none;
+    max-width: 60%;
+  }
+}
+
+/* On a phone: the company and its marks, the role, and what comes next. */
+@container (width < 640px) {
+  /* The colour of the open row reaches a little further than its text. */
+  .row[data-open] > th {
+    box-shadow:
+      -16px 0 var(--selected),
+      16px 0 var(--selected);
+  }
+
+  .heading {
+    margin-inline: -16px;
+    padding-inline: 16px;
+    font-size: 18px;
+  }
+
+  .table {
+    margin-top: 0;
+  }
+
+  .opener {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    font-size: 15px;
+    line-height: 21px;
+  }
+
+  .opener > span {
+    grid-column: 1 / -1;
+  }
+
+  .opener > span:first-child {
+    grid-column: 1;
+    font-size: 16px;
+    line-height: 22px;
+  }
+
+  .opener > .corner {
+    grid-area: 1 / 2;
+    align-self: center;
+  }
+}
+
+/* ---- So far --------------------------------------------------------------------------------------- */
+
+.soFar {
+  view-timeline: --so-far block;
+  view-timeline-inset: 0px;
+}
+
+.line {
+  flex: none;
+  transform-origin: left;
+}
+
+/* ---- The details ---------------------------------------------------------------------------------- */
+
+.panel {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  background: var(--background);
+  outline: none;
+  scroll-timeline: --panel block;
+}
+
+.panelBar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 60px;
+  padding: 0 8px 0 16px;
+  background: var(--background);
+}
+
+/* A line under it, but only once something has scrolled underneath. */
+.panelBar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--line);
+  opacity: 0;
+}
+
+.panelName {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+/* Beside the list on wider screens. --details comes from the frame, which leaves the same room free. */
+@media (min-width: 640px) {
+  .panel {
+    left: auto;
+    width: var(--details);
+    border-left: 1px solid var(--line);
+  }
+
+  .panelBar {
+    height: 68px;
+    padding: 0 20px 0 28px;
+  }
+}
+
+.itemActions {
+  display: flex;
+  flex: none;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--muted);
+}
+
+/* The words are small, but a finger gets a target of 44px. */
+.itemActions button {
+  position: relative;
+  cursor: pointer;
+}
+
+.itemActions button::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+
+.itemActions button:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* With a mouse they appear at the item it points at, over the end of its line, so nothing has to move. */
+@media (hover: hover) and (pointer: fine) {
+  .itemActions {
+    position: absolute;
+    right: 0;
+    padding-left: 12px;
+    background: var(--background);
+    opacity: 0;
+  }
+
+  li:hover .itemActions,
+  .itemActions:focus-within {
+    opacity: 1;
+  }
+}
+
+.dialog {
+  width: min(440px, calc(100% - 32px));
+  margin: auto;
+  padding: 24px;
+  border-radius: 16px;
+  background: var(--popover);
+  color: var(--foreground);
+  box-shadow: var(--popover-shadow);
+}
+
+.dialog::backdrop {
+  background: var(--scrim);
+}
+
+/* ---- The message at the bottom -------------------------------------------------------------------- */
+
+.notice {
+  position: fixed;
+  inset: auto 0 calc(24px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding-inline: 16px;
+  pointer-events: none;
+}
+
+@media (max-width: 639px) {
+  .notice {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.notice > * {
+  pointer-events: auto;
+}
+
+/* ---- Movement ------------------------------------------------------------------------------------- */
+
+@supports (animation-timeline: view()) and (timeline-scope: --list) {
+  /* The bar takes over from the opening. On its own this is a switch, without any movement. */
+  .home,
+  .extras {
+    animation: take-over step-end both;
+    animation-timeline: --opening;
+    animation-range: exit-crossing 100% exit-crossing 110%;
+  }
+
+  .map {
+    animation: make-room step-end both;
+    animation-timeline: --opening;
+    animation-range: exit-crossing 100% exit-crossing 110%;
+  }
+
+  /* The lit stretch: its left end follows the top of the screen down the list, its right end the bottom. */
+  .lit {
+    display: grid;
+    clip-path: inset(0 calc(100% - var(--lit-to)) 0 var(--lit-from));
+    animation:
+      lit-from var(--curve) both,
+      lit-to var(--curve) both;
+    animation-timeline: --list;
+    animation-range:
+      exit-crossing 0% exit-crossing 100%,
+      entry-crossing 0% entry-crossing 100%;
+  }
+
+  /* The name moves into the bar of the details once its heading has scrolled away. */
+  .panelName {
+    animation: show-name step-end both;
+    animation-timeline: --panel;
+    animation-range: 18px 58px;
+  }
+
+  .panelBar::after {
+    animation: appear linear both;
+    animation-timeline: --panel;
+    animation-range: 0 40px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* The opening lets go: the heading and the notes fade, and the card shrinks into the bar. */
+    .title {
+      animation: let-go linear both;
+      animation-timeline: --opening;
+      animation-range: exit-crossing -14% exit-crossing 26%;
+    }
+
+    .waiting {
+      animation: let-go linear both;
+      animation-timeline: --opening;
+      animation-range: exit-crossing 58% exit-crossing 98%;
+    }
+
+    .next {
+      animation: shrink linear both;
+      animation-timeline: --opening;
+      animation-range: exit-crossing 20% exit-crossing 82%;
+    }
+
+    @container (width >= 640px) {
+      .waiting {
+        animation-range: exit-crossing -6% exit-crossing 30%;
+      }
+
+      .next {
+        animation-name: tuck-in;
+        animation-range: exit-crossing 16% exit-crossing 109%;
+      }
+    }
+
+    .map {
+      animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+      animation-range: exit-crossing 62% exit-crossing 100%;
+    }
+
+    .home,
+    .extras {
+      animation-timing-function: linear;
+      animation-range: exit-crossing 88% exit-crossing 112%;
+    }
+
+    .panelName {
+      animation-timing-function: linear;
+    }
+
+    .slideIn {
+      animation: slide-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    /* A row is pale only while it comes in at the bottom edge, and clear before all of it is on screen. So a
+       row that can be read is never a pale one. On a phone, where the list is most of what there is, the
+       rows do not fade at all. */
+    @container (width >= 640px) {
+      .row {
+        animation: clear-up linear;
+        animation-timeline: view(block calc(var(--bar) + var(--heading)) 0px);
+        animation-range: entry 0% entry 80%;
+      }
+    }
+
+    /* The lines draw and the numbers count up, one after another. */
+    .line {
+      animation: draw linear both;
+      animation-timeline: --so-far;
+      animation-range: entry calc(24% + var(--position) * 10%) entry calc(58% + var(--position) * 10%);
+    }
+
+    .count {
+      --counted: var(--count);
+      animation: count-up linear both;
+      animation-timeline: --so-far;
+      animation-range: entry calc(24% + var(--position) * 10%) entry calc(58% + var(--position) * 10%);
+    }
+
+    /* The number that counts is drawn by the stylesheet. The real one stays, for screen readers. */
+    .count::before {
+      counter-reset: counted var(--counted);
+      content: counter(counted);
+    }
+
+    .count > span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+}
+
+@keyframes let-go {
+  to {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+}
+
+@keyframes shrink {
+  to {
+    transform: translateY(6px) scale(0.86);
+    opacity: 0;
+  }
+}
+
+@keyframes tuck-in {
+  35% {
+    transform: translate(6%, 18px) scale(0.8);
+  }
+
+  to {
+    transform: translate(40%, var(--tuck)) scale(0.25);
+  }
+}
+
+@keyframes make-room {
+  to {
+    margin: 0 var(--room-right) 0 var(--room-left);
+  }
+}
+
+@keyframes take-over {
+  from {
+    transform: translateY(-22px);
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  /* "inherit" and not "visible", which would show through a page that is hidden behind the details. */
+  to {
+    transform: none;
+    visibility: inherit;
+    opacity: 1;
+  }
+}
+
+@keyframes lit-from {
+  from {
+    --lit-from: 0%;
+  }
+
+  to {
+    --lit-from: 100%;
+  }
+}
+
+@keyframes lit-to {
+  from {
+    --lit-to: 0%;
+  }
+
+  to {
+    --lit-to: 100%;
+  }
+}
+
+@keyframes show-name {
+  from {
+    transform: translateY(8px);
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  to {
+    transform: none;
+    visibility: inherit;
+    opacity: 1;
+  }
+}
+
+@keyframes appear {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+}
+
+@keyframes clear-up {
+  from {
+    opacity: 0.35;
+  }
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes count-up {
+  from {
+    --counted: 0;
+  }
+}
+
+@keyframes light-up {
+  0%,
+  55% {
+    background: var(--selected);
+  }
+}
