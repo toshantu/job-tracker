@@ -88,7 +88,6 @@ A daily workflow checks that the API is up. GitHub turns off scheduled workflows
 - No way to delete your account in the app yet (see [PRIVACY.md](PRIVACY.md)).
 - Signing in with Google and with GitHub gives two separate accounts.
 - Signing out does not revoke a copy of the session cookie, which expires after 14 days without use.
-- No automated test yet proves that one user cannot reach another's data.
 
 ## Privacy
 
